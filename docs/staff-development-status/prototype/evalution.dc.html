@@ -1,0 +1,1635 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#122844;color:#12283b;font-family:'Inter',system-ui,sans-serif}</style>
+</helmet>
+
+<div style="box-sizing:border-box;width:min(94vw,1400px);max-width:100%;margin:0 auto;padding:16px 0 40px">
+
+<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+  <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:20px;letter-spacing:0.04em;color:#eaf6ff">スタッフ育成状況<span style="font-size:11px;font-weight:500;color:#7ea3c2;margin-left:8px">Staff Development Status</span><span style="font-size:11px;font-weight:600;color:#a9cdb7;margin-left:12px;white-space:nowrap">👤 {{ currentUserName }}</span></span>
+  <div style="display:flex;gap:2px;background:rgba(255,255,255,0.08);border:1px solid rgba(79,191,122,0.45);border-radius:999px;padding:3px;flex-wrap:wrap">
+    <button onClick="{{ setListView }}" style="{{ rosterTabStyle }}">一覧</button>
+    <button onClick="{{ goCard }}" style="{{ cardTabStyle }}">個人能力</button>
+    <button onClick="{{ goInput }}" style="{{ inputTabStyle }}">評価入力</button>
+    <button onClick="{{ goEnvInput }}" style="{{ envTabStyle }}">職場環境チェック</button>
+    <sc-if value="{{ currentUserIsAdmin }}" hint-placeholder-val="{{ false }}">
+      <button onClick="{{ goAdmin }}" style="{{ adminNavStyle }}">⚙ マスタ管理</button>
+    </sc-if>
+  </div>
+</div>
+
+<sc-if value="{{ isAdmin }}" hint-placeholder-val="{{ false }}">
+<div style="box-sizing:border-box;width:100%;background:linear-gradient(180deg,#eafaf1,#f5fdf8);border-radius:24px;padding:20px;box-shadow:0 4px 24px rgba(46,125,80,0.12)">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:6px">
+      <span style="font-size:15px">⚙</span>
+      <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;letter-spacing:0.04em;color:#1f3d2c">マスタ管理</span>
+      <span style="font-size:11px;color:#8fb39e;font-weight:600;margin-left:6px">ADMIN 専用 ・ 変更はすべて監査ログに記録されます</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <sc-for list="{{ adminTabs }}" as="t" hint-placeholder-count="4"><button onClick="{{ t.select }}" style="{{ t.style }}">{{ t.label }}</button></sc-for>
+    </div>
+  </div>
+
+  <sc-if value="{{ adminIsStaff }}" hint-placeholder-val="{{ true }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap">
+      <span style="font-size:12px;color:#5f9c7a;font-weight:700">スタッフ（staff）・物理削除はせず在籍状態で管理します ・ {{ adminStaffCount }}名</span>
+      <button onClick="{{ adminAddStaff }}" style="background:#2e7d50;color:#fff;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;padding:7px 14px;cursor:pointer">＋ スタッフを追加</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <input type="text" placeholder="氏名・IDで検索" value="{{ adminStaffFilterQ }}" onChange="{{ adminOnFilterQ }}" style="padding:7px 10px;border:1px solid #cfe3d6;border-radius:10px;font-size:13px;min-height:36px;background:#fff;min-width:180px;font-family:'Inter',sans-serif"/>
+      <select key="{{ adminStaffFilterKey }}" value="{{ adminStaffFilterStore }}" onChange="{{ adminOnFilterStore }}" style="padding:7px 10px;border:1px solid #cfe3d6;border-radius:10px;font-size:13px;min-height:36px;background:#fff">
+        <option value="">すべての店舗</option>
+        <sc-for list="{{ adminStoreOptions }}" as="s" hint-placeholder-count="3"><option value="{{ s.id }}">{{ s.name }}</option></sc-for>
+      </select>
+      <select value="{{ adminStaffFilterStatus }}" onChange="{{ adminOnFilterStatus }}" style="padding:7px 10px;border:1px solid #cfe3d6;border-radius:10px;font-size:13px;min-height:36px;background:#fff">
+        <option value="ACTIVE">在籍のみ</option><option value="INACTIVE">休職・停止</option><option value="RETIRED">退職</option><option value="">すべて</option>
+      </select>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <sc-for list="{{ adminStaff }}" as="s" hint-placeholder-count="3">
+        <div onClick="{{ s.edit }}" style="{{ s.rowStyle }}">
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;color:#8fb39e;width:72px">{{ s.id }}</span>
+          <span style="flex:1;font-weight:700;font-size:14px;color:#1f3d2c;min-width:90px">{{ s.name }}</span>
+          <span style="font-size:12px;color:#33604a;font-weight:600;min-width:64px">🏬 {{ s.store }}</span>
+          <span style="font-size:12px;color:#5f9c7a;min-width:64px">{{ s.role }}</span>
+          <span style="font-size:12px;color:#5f9c7a;min-width:64px">{{ s.employmentType }}</span>
+          <span style="font-size:11px;color:#8fb39e;white-space:nowrap">入社 {{ s.joinedDate }}</span>
+          <span style="font-size:11px;color:#8fb39e;white-space:nowrap">更新 {{ s.updatedAt }}</span>
+          <span style="{{ s.statusStyle }}">{{ s.statusLabel }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ adminIsStores }}" hint-placeholder-val="{{ false }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span style="font-size:12px;color:#5f9c7a;font-weight:700">店舗（stores）・スタッフが所属する店舗は削除せず無効化します</span>
+      <button onClick="{{ adminAddStore }}" style="background:#2e7d50;color:#fff;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;padding:7px 14px;cursor:pointer">＋ 店舗を追加</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <sc-for list="{{ adminStores }}" as="s" hint-placeholder-count="3">
+        <div onClick="{{ s.edit }}" style="{{ s.rowStyle }}">
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;color:#8fb39e;width:64px">{{ s.id }}</span>
+          <span style="flex:1;font-weight:700;font-size:14px;color:#1f3d2c">{{ s.name }}</span>
+          <span style="font-size:11px;color:#8fb39e">表示順 {{ s.displayOrder }}</span>
+          <span style="font-size:11px;color:#8fb39e">{{ s.useLabel }}</span>
+          <span style="{{ s.badgeStyle }}">{{ s.badgeLabel }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ adminIsShifts }}" hint-placeholder-val="{{ false }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span style="font-size:12px;color:#5f9c7a;font-weight:700">シフトパターン（shift_templates）・時刻なし＝セパレート扱い</span>
+      <button onClick="{{ adminAddShift }}" style="background:#2e7d50;color:#fff;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;padding:7px 14px;cursor:pointer">＋ パターンを追加</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <sc-for list="{{ adminShifts }}" as="t" hint-placeholder-count="5">
+        <div onClick="{{ t.edit }}" style="{{ t.rowStyle }}">
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;color:#8fb39e;width:64px">{{ t.id }}</span>
+          <span style="flex:1;font-weight:700;font-size:14px;color:#1f3d2c">{{ t.name }}</span>
+          <span style="font-family:'Oswald',sans-serif;font-weight:600;font-size:13px;color:#33604a">{{ t.timeLabel }}</span>
+          <span style="font-size:11px;color:#8fb39e">表示順 {{ t.displayOrder }}</span>
+          <span style="font-size:11px;color:#8fb39e">{{ t.useLabel }}</span>
+          <span style="{{ t.badgeStyle }}">{{ t.badgeLabel }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ adminIsAbilities }}" hint-placeholder-val="{{ false }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span style="font-size:12px;color:#5f9c7a;font-weight:700">特殊能力・称号（special_abilities / special_ability_rules）・条件はAND</span>
+      <button onClick="{{ adminAddAbility }}" style="background:#2e7d50;color:#fff;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;padding:7px 14px;cursor:pointer">＋ 特殊能力を追加</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <sc-for list="{{ adminAbilities }}" as="a" hint-placeholder-count="10">
+        <div onClick="{{ a.edit }}" style="{{ a.rowStyle }}">
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;color:#8fb39e;width:64px">{{ a.id }}</span>
+          <span style="font-size:14px">{{ a.icon }}</span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px">
+            <span style="font-weight:700;font-size:14px;color:#1f3d2c">{{ a.name }}<span style="font-size:10px;color:#8fb39e;font-weight:600;margin-left:6px">{{ a.typeLabel }}</span></span>
+            <span style="font-size:11.5px;color:#5f9c7a">{{ a.description }}</span>
+          </div>
+          <span style="font-size:11px;color:#33604a;font-weight:600;white-space:nowrap">{{ a.autoLabel }}</span>
+          <span style="font-size:11px;color:#8fb39e;white-space:nowrap">{{ a.useLabel }}</span>
+          <span style="{{ a.badgeStyle }}">{{ a.badgeLabel }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ adminIsQuestions }}" hint-placeholder-val="{{ false }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap">
+      <span style="font-size:12px;color:#5f9c7a;font-weight:700">評価質問（questions）・有効 {{ adminQuestionCount }}問 ・ 過去評価のsnapshotは変更されません／質問IDは再利用しません</span>
+      <button onClick="{{ adminAddQuestion }}" style="background:#2e7d50;color:#fff;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;padding:7px 14px;cursor:pointer">＋ 質問を追加</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <sc-for list="{{ adminQuestions }}" as="q" hint-placeholder-count="10">
+        <div onClick="{{ q.edit }}" style="{{ q.rowStyle }}">
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;color:#8fb39e;width:44px">{{ q.id }}</span>
+          <span style="font-size:11px;color:#5f9c7a;font-weight:700;width:44px">{{ q.group }}</span>
+          <span style="font-size:11px;color:#33604a;font-weight:700;width:64px">{{ q.category }}</span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px">
+            <span style="font-size:13px;color:#1f3d2c;font-weight:600">{{ q.text }}</span>
+            <span style="font-size:11px;color:#8fb39e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ q.yesCriteria }}</span>
+          </div>
+          <span style="font-size:11px;color:#8fb39e;white-space:nowrap">順 {{ q.displayOrder }}</span>
+          <span style="{{ q.badgeStyle }}">{{ q.badgeLabel }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ adminEditOpen }}" hint-placeholder-val="{{ false }}">
+    <div onClick="{{ adminCloseEdit }}" style="position:fixed;inset:0;background:rgba(18,40,68,0.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box">
+      <div onClick="{{ stopPropagation }}" style="background:#fff;border-radius:20px;box-shadow:0 10px 40px rgba(0,0,0,0.25);width:min(640px,100%);max-height:92vh;overflow:auto;box-sizing:border-box;padding:20px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">
+          <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:17px;color:#1f3d2c">{{ adminEditTitle }}</div>
+          <button onClick="{{ adminCloseEdit }}" style="background:none;border:none;color:#5f9c7a;font-size:18px;cursor:pointer;padding:4px 8px">×</button>
+        </div>
+
+        <sc-if value="{{ adminIsStaffEdit }}" hint-placeholder-val="{{ false }}">
+          <div style="{{ adminGridStyle }}">
+            <sc-if value="{{ adminStaffIsNew }}" hint-placeholder-val="{{ false }}">
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">スタッフID <span style="color:#b5563d">*</span>（スタッフ名簿番号・例 001）
+                <input type="text" placeholder="例: 004" value="{{ adminDraft.id }}" onChange="{{ adminOnStaffId }}" style="{{ adminFieldStyle }}"/>
+                <sc-if value="{{ adminHasStaffIdError }}" hint-placeholder-val="{{ false }}"><span style="font-size:11.5px;color:#b5563d;font-weight:700">{{ adminStaffIdError }}</span></sc-if>
+              </label>
+            </sc-if>
+            <sc-if value="{{ adminStaffIsExisting }}" hint-placeholder-val="{{ true }}">
+              <div style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">スタッフID（変更不可）<div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;color:#1f3d2c;min-height:40px;display:flex;align-items:center;background:#f5fdf8;border-radius:10px;padding:0 10px">{{ adminDraft.id }}</div></div>
+            </sc-if>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">氏名<input type="text" value="{{ adminDraft.name }}" onChange="{{ adminOnName }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">所属店舗
+              <select key="{{ adminDraftKey }}" value="{{ adminDraft.storeId }}" onChange="{{ adminOnStoreId }}" style="{{ adminFieldStyle }}">
+                <sc-for list="{{ adminStoreOptions }}" as="s" hint-placeholder-count="3"><option value="{{ s.id }}">{{ s.name }}</option></sc-for>
+              </select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">役割・役職
+              <select key="{{ adminDraftKey }}" value="{{ adminDraft.role }}" onChange="{{ adminOnRole }}" style="{{ adminFieldStyle }}"><option value="スタッフ">スタッフ</option><option value="リーダー">リーダー</option><option value="副店長">副店長</option><option value="店長">店長</option></select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">雇用形態
+              <select key="{{ adminDraftKey }}" value="{{ adminDraft.employmentType }}" onChange="{{ adminOnEmployment }}" style="{{ adminFieldStyle }}"><option value="正社員">正社員</option><option value="パート">パート</option><option value="アルバイト">アルバイト</option><option value="契約社員">契約社員</option></select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">入社日<input type="date" value="{{ adminDraft.joinedDate }}" onChange="{{ adminOnJoined }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">在籍状態
+              <select key="{{ adminDraftKey }}" value="{{ adminDraft.status }}" onChange="{{ adminOnStatus }}" style="{{ adminFieldStyle }}"><option value="ACTIVE">在籍（ACTIVE）</option><option value="INACTIVE">休職・停止（INACTIVE）</option><option value="RETIRED">退職（RETIRED）</option></select>
+            </label>
+          </div>
+          <div style="font-size:11px;color:#8fb39e;font-weight:600;margin-top:12px">スタッフはログインユーザー（users）とは別管理です。店舗異動・退職でも過去の評価履歴・特殊能力・職場環境チェックは保持されます。</div>
+        </sc-if>
+
+        <sc-if value="{{ adminIsStore }}" hint-placeholder-val="{{ false }}">
+          <div style="{{ adminGridStyle }}">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">店舗名<input type="text" value="{{ adminDraft.name }}" onChange="{{ adminOnName }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">表示順<input type="number" value="{{ adminDraft.displayOrder }}" onChange="{{ adminOnOrder }}" style="{{ adminFieldStyle }}"/></label>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ adminIsShift }}" hint-placeholder-val="{{ false }}">
+          <div style="{{ adminGridStyle }}">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">名称<input type="text" value="{{ adminDraft.name }}" onChange="{{ adminOnName }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">表示順<input type="number" value="{{ adminDraft.displayOrder }}" onChange="{{ adminOnOrder }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">開始時刻（空欄＝指定なし）<input type="time" value="{{ adminDraft.startTime }}" onChange="{{ adminOnStart }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">終了時刻（空欄＝指定なし）<input type="time" value="{{ adminDraft.endTime }}" onChange="{{ adminOnEnd }}" style="{{ adminFieldStyle }}"/></label>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ adminIsAbility }}" hint-placeholder-val="{{ false }}">
+          <div style="{{ adminGridStyle }}">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">名前<input type="text" value="{{ adminDraft.name }}" onChange="{{ adminOnName }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">種類
+              <select key="{{ adminDraftKey }}" value="{{ adminDraft.type }}" onChange="{{ adminOnType }}" style="{{ adminFieldStyle }}"><option value="SPECIAL_ABILITY">特殊能力</option><option value="TITLE">称号</option></select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">アイコン<input type="text" value="{{ adminDraft.icon }}" onChange="{{ adminOnIcon }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">表示順<input type="number" value="{{ adminDraft.displayOrder }}" onChange="{{ adminOnOrder }}" style="{{ adminFieldStyle }}"/></label>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700;margin-top:12px">説明（取得条件の説明文）<input type="text" value="{{ adminDraft.description }}" onChange="{{ adminOnDesc }}" style="{{ adminFieldStyle }}"/></label>
+          <div style="margin-top:14px;background:#f5fdf8;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <span style="font-size:11px;color:#5f9c7a;font-weight:700">自動判定条件（すべて満たすと自動取得 ・ 0件なら手動専用）</span>
+              <button onClick="{{ adminAddRule }}" style="background:#fff;border:1px solid #bfe6cf;color:#2e7d50;border-radius:999px;font-size:11px;font-weight:700;padding:5px 12px;cursor:pointer">＋ 条件</button>
+            </div>
+            <sc-for list="{{ adminRules }}" as="r" hint-placeholder-count="0">
+              <div key="{{ r.key }}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <select value="{{ r.ruleType }}" onChange="{{ r.onType }}" style="padding:6px 8px;border:1px solid #cfe3d6;border-radius:8px;font-size:12px;min-height:34px;background:#fff"><option value="CATEGORY_SCORE">カテゴリ点</option><option value="OVERALL_SCORE">総合点</option><option value="ANSWER">質問回答</option></select>
+                <sc-if value="{{ r.isCategory }}" hint-placeholder-val="{{ true }}">
+                  <select value="{{ r.target }}" onChange="{{ r.onTarget }}" style="padding:6px 8px;border:1px solid #cfe3d6;border-radius:8px;font-size:12px;min-height:34px;background:#fff">
+                    <sc-for list="{{ adminRuleCategoryOptions }}" as="c" hint-placeholder-count="9"><option value="{{ c }}">{{ c }}</option></sc-for>
+                  </select>
+                </sc-if>
+                <sc-if value="{{ r.isAnswer }}" hint-placeholder-val="{{ false }}">
+                  <select value="{{ r.target }}" onChange="{{ r.onTarget }}" style="padding:6px 8px;border:1px solid #cfe3d6;border-radius:8px;font-size:12px;min-height:34px;background:#fff;max-width:260px">
+                    <sc-for list="{{ adminQuestionIdOptions }}" as="q" hint-placeholder-count="10"><option value="{{ q.id }}">{{ q.label }}</option></sc-for>
+                  </select>
+                </sc-if>
+                <select value="{{ r.operator }}" onChange="{{ r.onOperator }}" style="padding:6px 8px;border:1px solid #cfe3d6;border-radius:8px;font-size:12px;min-height:34px;background:#fff"><option value=">=">≧</option><option value=">">＞</option><option value="==">＝</option><option value="<=">≦</option><option value="<">＜</option></select>
+                <sc-if value="{{ r.isAnswer }}" hint-placeholder-val="{{ false }}">
+                  <select value="{{ r.value }}" onChange="{{ r.onValue }}" style="padding:6px 8px;border:1px solid #cfe3d6;border-radius:8px;font-size:12px;min-height:34px;background:#fff"><option value="YES">YES</option><option value="NO">NO</option></select>
+                </sc-if>
+                <sc-if value="{{ r.isCategory }}" hint-placeholder-val="{{ true }}"><input type="number" value="{{ r.value }}" onChange="{{ r.onValue }}" style="width:70px;padding:6px 8px;border:1px solid #cfe3d6;border-radius:8px;font-size:12px;min-height:34px"/></sc-if>
+                <sc-if value="{{ r.isOverall }}" hint-placeholder-val="{{ false }}"><input type="number" value="{{ r.value }}" onChange="{{ r.onValue }}" style="width:70px;padding:6px 8px;border:1px solid #cfe3d6;border-radius:8px;font-size:12px;min-height:34px"/></sc-if>
+                <button onClick="{{ r.remove }}" style="background:none;border:none;color:#b5563d;font-size:12px;cursor:pointer;font-weight:700">削除</button>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ adminIsQuestion }}" hint-placeholder-val="{{ false }}">
+          <div style="{{ adminGridStyle }}">
+            <div style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">質問ID<div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;color:#1f3d2c;min-height:40px;display:flex;align-items:center">{{ adminDraft.id }}</div></div>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">表示順（カテゴリ内）<input type="number" value="{{ adminDraft.displayOrder }}" onChange="{{ adminOnOrder }}" style="{{ adminFieldStyle }}"/></label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">大分類
+              <select key="{{ adminDraftKey }}" value="{{ adminDraft.group }}" onChange="{{ adminOnGroup }}" style="{{ adminFieldStyle }}"><option value="勤務">勤務</option><option value="スキル">スキル</option></select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">カテゴリ
+              <select key="{{ adminDraftKey }}" value="{{ adminDraft.category }}" onChange="{{ adminOnCategory }}" style="{{ adminFieldStyle }}"><option value="勤務姿勢">勤務姿勢</option><option value="マナー">マナー</option><option value="接客">接客</option><option value="受付">受付</option><option value="知識">知識</option><option value="提案力">提案力</option><option value="お渡し">お渡し</option><option value="店舗運営">店舗運営</option></select>
+            </label>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700;margin-top:12px">評価項目<textarea value="{{ adminDraft.text }}" onChange="{{ adminOnText }}" style="{{ adminFieldStyle }};min-height:56px;resize:vertical"></textarea></label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700;margin-top:12px">YES判定基準<textarea value="{{ adminDraft.yesCriteria }}" onChange="{{ adminOnCriteria }}" style="{{ adminFieldStyle }};min-height:56px;resize:vertical"></textarea></label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700;margin-top:12px">評価基準詳細・具体例（任意）<textarea value="{{ adminDraft.criteriaDetail }}" onChange="{{ adminOnDetail }}" style="{{ adminFieldStyle }};min-height:56px;resize:vertical"></textarea></label>
+          <sc-if value="{{ adminQuestionChanged }}" hint-placeholder-val="{{ false }}">
+            <div style="margin-top:14px;background:#fff8e1;border:1px solid #f0d78a;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+              <div style="font-size:12.5px;color:#7a5c00;font-weight:700">⚠ この変更は今後の評価にのみ適用され、過去評価は変更されません。</div>
+              <div style="font-size:11.5px;color:#8a7a3a">保存済みの回答・スコアは評価時点のsnapshotとして保持されます。質問の意味が変わる場合は、無効化して新しい質問を追加することを推奨します。</div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#5a4300;font-weight:700;cursor:pointer"><input type="checkbox" checked="{{ adminWarnAck }}" onChange="{{ adminToggleWarnAck }}" style="width:18px;height:18px"/>内容を理解したうえで保存する</label>
+            </div>
+          </sc-if>
+        </sc-if>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:20px;flex-wrap:wrap">
+          <sc-if value="{{ adminShowActiveToggle }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:#5f9c7a;font-weight:700">状態</span><button onClick="{{ adminToggleActive }}" style="{{ adminActiveStyle }}">{{ adminActiveLabel }}</button></div>
+          </sc-if>
+          <div style="display:flex;gap:10px;margin-left:auto">
+            <button onClick="{{ adminCloseEdit }}" style="background:#fff;border:1px solid #cfe3d6;color:#33604a;font-family:'Oswald',sans-serif;font-weight:600;font-size:13px;padding:10px 18px;cursor:pointer;border-radius:999px">キャンセル</button>
+            <button onClick="{{ adminSave }}" disabled="{{ adminSaveDisabled }}" style="{{ adminSaveStyle }}">保存</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isList }}" hint-placeholder-val="{{ true }}">
+<div style="box-sizing:border-box;width:100%;background:linear-gradient(180deg,#eafaf1,#f5fdf8);border-radius:24px;padding:20px;box-shadow:0 4px 24px rgba(46,125,80,0.12)">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:6px">
+      <span style="font-size:15px">🌿</span>
+      <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;letter-spacing:0.04em;color:#1f3d2c">スタッフ育成ステータス一覧</span>
+    </div>
+    <div style="min-width:180px"></div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <sc-for list="{{ staffList }}" as="item" hint-placeholder-count="3">
+      <div onClick="{{ item.onSelect }}" style="{{ listCardStyle }}" style-hover="{&quot;boxShadow&quot;:&quot;0 4px 16px rgba(46,125,80,0.18)&quot;,&quot;background&quot;:&quot;#fbfffc&quot;}">
+        <div style="{{ listStaffCellStyle }}">
+          <div style="width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#a8e6c1,#5cb98a);display:flex;align-items:center;justify-content:center;font-family:'Oswald',sans-serif;font-weight:700;font-size:20px;color:#fff;flex-shrink:0">{{ item.initial }}</div>
+          <div style="min-width:0">
+            <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:19px;color:#1f3d2c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ item.name }}</div>
+            <div style="font-size:11px;color:#5f9c7a;font-weight:600">🏬 {{ item.store }}</div>
+          </div>
+          <span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);color:#a9cdb7;font-size:16px">›</span>
+        </div>
+        <div style="{{ listOverallCellStyle }}">
+          <span style="font-size:10px;letter-spacing:0.06em;color:#5f9c7a;font-weight:700">総合</span>
+          <div style="display:flex;align-items:baseline;gap:6px"><span style="{{ item.overall.plateStyle }}">{{ item.overall.label }}</span><span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:26px;color:#1f3d2c">{{ item.overall.scoreLabel }}<span style="font-size:11px;color:#8fb39e;font-weight:600">/100</span></span></div>
+        </div>
+        <div style="{{ listStrengthCellStyle }}">
+          <span style="font-size:10px;letter-spacing:0.06em;color:#5f9c7a;font-weight:700">強み</span>
+          <div style="font-size:13px;font-weight:700;color:#33604a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ item.strengthLabel }}</div>
+          <div style="display:flex;align-items:baseline;gap:6px"><span style="{{ item.strength.plateStyle }}">{{ item.strength.label }}</span><span style="font-family:'Oswald',sans-serif;font-weight:600;font-size:14px;color:#1f3d2c">{{ item.strength.scoreLabel }}<span style="font-size:10px;color:#8fb39e"> /100</span></span></div>
+          <div style="height:6px;border-radius:999px;background:#e0efe5;overflow:hidden"><div style="{{ item.strength.gaugeStyle }}"></div></div>
+        </div>
+        <div style="{{ listWeakCellStyle }}">
+          <span style="font-size:10px;letter-spacing:0.06em;color:#5f9c7a;font-weight:700">育成優先</span>
+          <div style="font-size:13px;font-weight:700;color:#33604a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ item.weakLabel }}</div>
+          <div style="display:flex;align-items:baseline;gap:6px"><span style="{{ item.weak.plateStyle }}">{{ item.weak.label }}</span><span style="font-family:'Oswald',sans-serif;font-weight:600;font-size:14px;color:#1f3d2c">{{ item.weak.scoreLabel }}<span style="font-size:10px;color:#8fb39e"> /100</span></span></div>
+          <div style="height:6px;border-radius:999px;background:#e0efe5;overflow:hidden"><div style="{{ item.weak.gaugeStyle }}"></div></div>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isCard }}" hint-placeholder-val="{{ false }}">
+<div style="box-sizing:border-box;width:100%;background:linear-gradient(180deg,#eafaf1,#f5fdf8);border-radius:24px;padding:20px;box-shadow:0 4px 24px rgba(46,125,80,0.12)">
+  <button onClick="{{ goList }}" style="background:#fff;border:1px solid #bfe6cf;color:#2e7d50;font-family:'Oswald',sans-serif;font-weight:600;font-size:12px;padding:6px 14px;cursor:pointer;margin-bottom:14px;white-space:nowrap;border-radius:999px">← 一覧に戻る</button>
+
+  <div style="{{ cardHeaderGridStyle }}">
+    <div style="{{ cardStaffCellStyle }}">
+      <div style="width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,#a8e6c1,#5cb98a);display:flex;align-items:center;justify-content:center;font-family:'Oswald',sans-serif;font-weight:700;font-size:26px;color:#fff;flex-shrink:0">{{ selected.initial }}</div>
+      <div style="min-width:0">
+        <div style="font-size:11px;color:#5f9c7a;font-weight:700;letter-spacing:0.04em">🏬 {{ selected.store }}</div>
+        <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:24px;line-height:1.2;color:#1f3d2c;white-space:nowrap">{{ selected.name }}</div>
+        <div style="font-size:11px;color:#7ba98d;font-weight:600;margin-top:2px">{{ selected.profile.role }} ・ {{ selected.profile.employmentType }}</div>
+      </div>
+    </div>
+    <div style="position:relative;overflow:hidden;background:radial-gradient(circle at 30% 30%,#fdf9e0,#eafaf1 70%);padding:16px 24px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap">
+      <div style="position:absolute;top:-30px;right:20px;font-size:80px;opacity:0.12;line-height:1">⭐</div>
+      <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;position:relative">
+        <div style="display:inline-flex;align-items:center;gap:6px;background:#fff;border-radius:999px;padding:5px 14px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.06)">
+          <span style="font-size:15px">👑</span>
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;letter-spacing:0.06em;color:#2e7d50">総合評価</span>
+        </div>
+        <div style="display:flex;align-items:baseline;gap:12px;white-space:nowrap">
+          <span style="{{ selected.overall.plateStyleXl }}">{{ selected.overall.label }}</span>
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:44px;color:#1f3d2c;white-space:nowrap">{{ selected.overall.scoreLabel }}<span style="font-size:17px;color:#7ba98d;font-weight:600">/100</span></span>
+        </div>
+      </div>
+      <div style="position:relative;background:#fff;border-radius:12px;padding:8px 14px;font-size:12px;color:#3d6b4e;font-weight:600;max-width:220px">✿ {{ selected.motivationMessage }}</div>
+    </div>
+  </div>
+
+  <div style="background:#fff;border-radius:18px;padding:12px 18px;margin-bottom:14px;box-shadow:0 2px 10px rgba(46,125,80,0.08);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+    <div style="{{ profileCardGridStyle }}">
+      <div style="display:flex;align-items:center;gap:6px;white-space:nowrap">
+        <span style="font-size:14px">🗓</span>
+        <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;letter-spacing:0.04em;color:#1f3d2c">勤務条件</span>
+        <span style="font-size:10px;color:#8fb39e;font-weight:600;margin-left:4px">評価点には含まれません</span>
+      </div>
+      <div style="{{ profileShiftGridStyle }}">
+        <sc-for list="{{ selected.profile.shiftPatterns }}" as="sp" hint-placeholder-count="2">
+          <div style="display:flex;align-items:flex-start;gap:10px;min-width:0">
+            <span style="display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:22px;border-radius:999px;background:#eafaf1;color:#2e7d50;font-family:'Oswald',sans-serif;font-weight:700;font-size:11px;flex-shrink:0">{{ sp.label }}</span>
+            <div style="display:flex;flex-direction:column;gap:1px;min-width:0">
+              <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;color:#1f3d2c;white-space:nowrap">{{ sp.summary }}</span>
+              <span style="font-size:12px;color:#5f9c7a;font-weight:600;line-height:1.4">{{ sp.weekdaysLabel }}</span>
+            </div>
+          </div>
+        </sc-for>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;white-space:nowrap">
+        <span style="font-size:11px;color:#5f9c7a;font-weight:700">対応可能</span>
+        <span style="font-size:12px;color:#1f3d2c;font-weight:700">{{ selected.profile.availableShiftsLabel }}</span>
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap">
+        <sc-for list="{{ selected.profile.availabilityItems }}" as="a" hint-placeholder-count="4">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span style="font-size:12px;color:#33604a;font-weight:600;white-space:nowrap">{{ a.label }}</span>
+            <span style="{{ a.markStyle }}">{{ a.mark }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+    <button onClick="{{ openProfileEdit }}" style="background:#fff;border:1px solid #bfe6cf;color:#2e7d50;font-family:'Oswald',sans-serif;font-weight:600;font-size:12px;padding:7px 14px;cursor:pointer;white-space:nowrap;border-radius:999px">プロフィール編集</button>
+  </div>
+
+  <sc-if value="{{ profileEditOpen }}" hint-placeholder-val="{{ false }}">
+    <div onClick="{{ closeProfileEdit }}" style="position:fixed;inset:0;background:rgba(18,40,68,0.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box">
+      <div onClick="{{ stopPropagation }}" style="background:#fff;border-radius:20px;box-shadow:0 10px 40px rgba(0,0,0,0.25);width:min(640px,100%);max-height:92vh;overflow:auto;box-sizing:border-box;padding:20px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">
+          <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:17px;color:#1f3d2c">スタッフプロフィール編集</div>
+          <button onClick="{{ closeProfileEdit }}" style="background:none;border:none;color:#5f9c7a;font-size:18px;cursor:pointer;padding:4px 8px">×</button>
+        </div>
+        <div style="font-size:11px;color:#8fb39e;font-weight:600;margin-bottom:14px">勤務条件は能力評価・ランク・総合点には一切反映されません。</div>
+        <div style="{{ profileGridStyle }}">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">氏名
+            <input type="text" value="{{ profileDraft.name }}" onChange="{{ onDraftName }}" style="{{ profileFieldStyle }}"/>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">所属店舗
+            <select key="{{ profileDraftKey }}" value="{{ profileDraft.storeId }}" onChange="{{ onDraftStore }}" style="{{ profileFieldStyle }}">
+              <option value="STR-001">梅田店</option><option value="STR-002">難波店</option><option value="STR-003">天王寺店</option>
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">役割・役職
+            <select key="{{ profileDraftKey }}" value="{{ profileDraft.role }}" onChange="{{ onDraftRole }}" style="{{ profileFieldStyle }}">
+              <option value="スタッフ">スタッフ</option><option value="リーダー">リーダー</option><option value="副店長">副店長</option><option value="店長">店長</option>
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">雇用形態
+            <select key="{{ profileDraftKey }}" value="{{ profileDraft.employmentType }}" onChange="{{ onDraftEmployment }}" style="{{ profileFieldStyle }}">
+              <option value="正社員">正社員</option><option value="パート">パート</option><option value="アルバイト">アルバイト</option><option value="契約社員">契約社員</option>
+            </select>
+          </label>
+        </div>
+        <div style="margin-top:18px;background:#f5fdf8;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <span style="font-size:11px;color:#5f9c7a;font-weight:700">基本シフト（A週 → B週 の交互ローテーション）</span>
+            <div style="display:flex;background:#fff;border:1px solid #cfe3d6;border-radius:999px;padding:3px;min-width:200px">
+              <sc-for list="{{ profileShiftTabs }}" as="t" hint-placeholder-count="2">
+                <button onClick="{{ t.select }}" style="{{ t.style }}">{{ t.label }}<span style="{{ t.countStyle }}">{{ t.count }}</span></button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:2px">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px">
+              <span style="font-size:11px;color:#5f9c7a;font-weight:700">{{ profileShiftTabLabel }} 曜日別勤務</span>
+              <span style="font-size:11px;color:#8fb39e;font-weight:600">{{ profileShiftDaysLabel }}</span>
+            </div>
+            <sc-for list="{{ profileDayRows }}" as="d" hint-placeholder-count="7">
+              <div key="{{ d.rowKey }}" style="{{ d.rowStyle }}">
+                <span style="{{ d.dayStyle }}">{{ d.label }}</span>
+                <button onClick="{{ d.toggle }}" style="{{ d.toggleStyle }}">{{ d.toggleLabel }}</button>
+                <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                  <input type="time" value="{{ d.start }}" onChange="{{ d.onStart }}" disabled="{{ d.disabled }}" style="{{ d.timeStyle }}"/>
+                  <span style="color:#7ba98d;font-weight:700;font-size:12px">〜</span>
+                  <input type="time" value="{{ d.end }}" onChange="{{ d.onEnd }}" disabled="{{ d.disabled }}" style="{{ d.timeStyle }}"/>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap">
+            <span style="font-size:11px;color:#5f9c7a;font-weight:700">対応可能シフト</span>
+            <span style="font-size:11px;color:#8fb39e;font-weight:600">欠員・繁忙期など基本シフト外で対応できる時間帯</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <sc-for list="{{ profileTemplateOptions }}" as="t" hint-placeholder-count="4">
+              <button onClick="{{ t.toggle }}" style="{{ t.style }}"><span>{{ t.check }}</span><span>{{ t.name }}</span><span style="{{ t.timeStyle }}">{{ t.time }}</span></button>
+            </sc-for>
+          </div>
+        </div>
+        <div style="font-size:11px;color:#5f9c7a;font-weight:700;margin-top:18px;margin-bottom:-8px">勤務可否・柔軟性（基本シフト外の対応）</div>
+        <div style="{{ profileGridStyle }};margin-top:16px">
+          <sc-for list="{{ profileAvailabilityFields }}" as="f" hint-placeholder-count="4">
+            <div style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:#5f9c7a;font-weight:700">{{ f.label }}
+              <div style="display:flex;border:1px solid #cfe3d6;border-radius:10px;overflow:hidden">
+                <sc-for list="{{ f.options }}" as="o" hint-placeholder-count="3">
+                  <button onClick="{{ o.select }}" style="{{ o.style }}">{{ o.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
+          <button onClick="{{ closeProfileEdit }}" style="background:#fff;border:1px solid #cfe3d6;color:#33604a;font-family:'Oswald',sans-serif;font-weight:600;font-size:13px;padding:10px 18px;cursor:pointer;border-radius:999px">キャンセル</button>
+          <button onClick="{{ saveProfileEdit }}" style="background:#2e7d50;border:none;color:#fff;font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;padding:10px 22px;cursor:pointer;border-radius:999px">保存</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <div style="{{ cardBodyGridStyle }}">
+    <div style="background:#fff;border-radius:20px;padding:16px 18px;box-shadow:0 2px 10px rgba(46,125,80,0.08)">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:12px">
+        <span style="font-size:14px">📊</span>
+        <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;letter-spacing:0.04em;color:#1f3d2c">能力評価（8カテゴリ）</span>
+      </div>
+      <div style="{{ cardCatGridStyle }}">
+        <sc-for list="{{ selected.categories }}" as="c" hint-placeholder-count="8">
+          <div style="background:#f5fdf8;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0">
+            <div style="display:flex;align-items:center;gap:7px;min-width:0">
+              <span style="width:24px;height:24px;border-radius:50%;background:#e3f4e8;color:#3d8c5f;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                <sc-if value="{{ c.isWorkAttitude }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6l7-3z"/></svg></sc-if>
+                <sc-if value="{{ c.isManner }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M4 20c0-3 2.5-5 5-5s5 2 5 5"/><path d="M14 20c0-2 1.5-4 4-4"/></svg></sc-if>
+                <sc-if value="{{ c.isService }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-4.5-9.5-9C.5 8 2 4 6 4c2 0 3.5 1.3 4 2.5C10.5 5.3 12 4 14 4c4 0 5.5 4 3.5 8-2.5 4.5-9.5 9-9.5 9z"/></svg></sc-if>
+                <sc-if value="{{ c.isReception }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8 11h8M8 15h5"/></svg></sc-if>
+                <sc-if value="{{ c.isKnowledge }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 21h4M7 9a5 5 0 1 1 10 0c0 2-1.5 3-2 4.5-.3.8-.3 1.5-.3 1.5H9.3s0-.7-.3-1.5C8.5 12 7 11 7 9z"/></svg></sc-if>
+                <sc-if value="{{ c.isProposal }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V12M10 20V6M16 20v-6"/><path d="M2 20h20"/></svg></sc-if>
+                <sc-if value="{{ c.isHandover }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l9-5 9 5-9 5-9-5z"/><path d="M3 8v9l9 5 9-5V8"/><path d="M12 13v9"/></svg></sc-if>
+                <sc-if value="{{ c.isStoreOps }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v10h16V9"/><path d="M9 19v-6h6v6"/></svg></sc-if>
+              </span>
+              <span style="flex:1;font-size:12.5px;font-weight:700;color:#33604a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">{{ c.label }}</span>
+            </div>
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
+              <span style="{{ c.plateStyle }}">{{ c.rankLabel }}</span>
+              <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:17px;color:#1f3d2c;white-space:nowrap">{{ c.scoreLabel }}<span style="font-size:11px;color:#8fb39e;font-weight:600">/100</span></span>
+            </div>
+            <div style="height:9px;border-radius:999px;background:#e0efe5;overflow:hidden"><div style="{{ c.gaugeStyle }}"></div></div>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="background:#fff;border-radius:20px;padding:16px 18px;box-shadow:0 2px 10px rgba(46,125,80,0.08)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:12px">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span style="font-size:15px">⭐</span>
+            <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;letter-spacing:0.04em;color:#1f3d2c">特殊能力・称号</span>
+          </div>
+          <sc-if value="{{ currentUserIsAdmin }}" hint-placeholder-val="{{ false }}">
+            <button onClick="{{ openAbilityEdit }}" style="background:#fff;border:1px solid #bfe6cf;color:#2e7d50;font-family:'Oswald',sans-serif;font-weight:600;font-size:11px;padding:5px 12px;cursor:pointer;white-space:nowrap;border-radius:999px">特殊能力を編集</button>
+          </sc-if>
+        </div>
+        <sc-if value="{{ abilityEditOpen }}" hint-placeholder-val="{{ false }}">
+          <div onClick="{{ closeAbilityEdit }}" style="position:fixed;inset:0;background:rgba(18,40,68,0.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box">
+            <div onClick="{{ stopPropagation }}" style="background:#fff;border-radius:20px;box-shadow:0 10px 40px rgba(0,0,0,0.25);width:min(560px,100%);max-height:92vh;overflow:auto;box-sizing:border-box;padding:20px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px">
+                <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:17px;color:#1f3d2c">特殊能力・称号を追加</div>
+                <button onClick="{{ closeAbilityEdit }}" style="background:none;border:none;color:#5f9c7a;font-size:18px;cursor:pointer;padding:4px 8px">×</button>
+              </div>
+              <div style="font-size:11px;color:#8fb39e;font-weight:600;margin-bottom:14px">{{ selected.name }} ・ 自動取得済みの項目はここから解除できません。手動付与はチェックを外すと解除されます。</div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <sc-for list="{{ abilityEditRows }}" as="r" hint-placeholder-count="10">
+                  <div onClick="{{ r.toggle }}" style="{{ r.rowStyle }}">
+                    <span style="font-size:16px;color:#2e7d50;width:20px;text-align:center">{{ r.check }}</span>
+                    <span style="font-size:14px">{{ r.icon }}</span>
+                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px">
+                      <span style="font-weight:700;font-size:13.5px;color:#1f3d2c">{{ r.name }}<span style="font-size:10px;color:#8fb39e;font-weight:600;margin-left:6px">{{ r.typeLabel }}</span></span>
+                      <span style="font-size:11.5px;color:#5f9c7a;line-height:1.4">{{ r.description }}</span>
+                    </div>
+                    <span style="{{ r.sourceTagStyle }}">{{ r.sourceTag }}</span>
+                  </div>
+                </sc-for>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px">
+                <button onClick="{{ closeAbilityEdit }}" style="background:#fff;border:1px solid #cfe3d6;color:#33604a;font-family:'Oswald',sans-serif;font-weight:600;font-size:13px;padding:10px 18px;cursor:pointer;border-radius:999px">キャンセル</button>
+                <button onClick="{{ saveAbilityEdit }}" style="background:#2e7d50;border:none;color:#fff;font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;padding:10px 22px;cursor:pointer;border-radius:999px">保存</button>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ selected.hasAbilities }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;flex-wrap:wrap;gap:10px">
+            <sc-for list="{{ selected.abilities }}" as="a" hint-placeholder-count="4">
+              <div onClick="{{ a.toggle }}" title="{{ a.description }}" style="{{ a.plateStyle }}"><span style="font-size:15px">{{ a.symbol }}</span> {{ a.label }}</div>
+            </sc-for>
+          </div>
+          <sc-for list="{{ selected.abilities }}" as="a" hint-placeholder-count="0">
+            <sc-if value="{{ a.isOpen }}" hint-placeholder-val="{{ false }}">
+              <div style="margin-top:10px;background:#f5fdf8;border:1px solid #bfe6cf;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;color:#1f3d2c">{{ a.symbol }} {{ a.label }}</span>
+                  <button onClick="{{ a.toggle }}" style="background:none;border:none;color:#5f9c7a;font-size:12px;cursor:pointer;padding:0 2px">閉じる ×</button>
+                </div>
+                <div style="font-size:10px;font-weight:700;letter-spacing:0.06em;color:#2e7d50">取得条件</div>
+                <div style="font-size:12.5px;color:#33604a;line-height:1.5">{{ a.description }}</div>
+                <div style="font-size:10px;font-weight:700;letter-spacing:0.06em;color:#2e7d50;margin-top:4px">取得方法</div>
+                <div style="font-size:12.5px;color:#33604a;line-height:1.5">{{ a.sourceLabel }}</div>
+                <sc-if value="{{ a.hasGrantInfo }}" hint-placeholder-val="{{ false }}">
+                  <div style="font-size:11.5px;color:#5f9c7a;line-height:1.5">付与：{{ a.grantInfo }}</div>
+                </sc-if>
+              </div>
+            </sc-if>
+          </sc-for>
+        </sc-if>
+        <sc-if value="{{ selected.noAbilities }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size:12px;color:#8fb39e;font-weight:600">まだ取得した特殊能力はありません。次の評価でステップアップを目指しましょう。</div>
+        </sc-if>
+      </div>
+
+      <div style="background:#fff;border-radius:20px;padding:16px 18px;box-shadow:0 2px 10px rgba(46,125,80,0.08)">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:12px">
+          <span style="font-size:14px">🌱</span>
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;letter-spacing:0.04em;color:#1f3d2c">成長履歴（総合）</span>
+        </div>
+        <sc-if value="{{ selected.noEvaluation }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size:12px;color:#8fb39e;font-weight:600">まだ評価がありません</div>
+        </sc-if>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <sc-for list="{{ selected.history }}" as="h" hint-placeholder-count="2">
+            <div style="display:flex;align-items:center;gap:10px">
+              <span style="width:78px;font-size:11px;color:#5f9c7a;font-weight:600">{{ h.period }}</span>
+              <span style="{{ h.plateStyle }}">{{ h.label }}</span>
+              <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:16px;color:#1f3d2c">{{ h.scoreLabel }}</span>
+              <span style="{{ h.deltaStyle }}">{{ h.deltaLabel }}</span>
+            </div>
+            <div style="{{ h.arrowStyle }};padding-left:4px;font-size:14px">↓</div>
+          </sc-for>
+          <div style="height:6px;border-radius:999px;background:#f0f6f1;margin-top:2px"></div>
+        </div>
+      </div>
+
+      <div style="background:#fdfdf0;border:1px dashed #d8cf8a;border-radius:20px;padding:15px 18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:2px">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span style="font-size:14px">👥</span>
+            <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;letter-spacing:0.04em;color:#5a5320">職場環境チェック</span>
+          </div>
+          <span style="font-size:11px;color:#8a8258">{{ selected.env.date }}</span>
+        </div>
+        <div style="font-size:11px;color:#8a8258;margin-bottom:10px">本人回答・能力評価には影響しません</div>
+        <sc-if value="{{ selected.env.hasData }}" hint-placeholder-val="{{ false }}">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <div style="background:#fff;border-radius:12px;padding:8px;text-align:center">
+              <div style="font-size:10px;color:#4a7a3a;font-weight:700">そう思う</div>
+              <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:18px;color:#2e7d50">{{ selected.env.agree }}</div>
+            </div>
+            <div style="background:#fff;border-radius:12px;padding:8px;text-align:center">
+              <div style="font-size:10px;color:#7a7355;font-weight:700">どちらとも</div>
+              <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:18px;color:#7a7355">{{ selected.env.neutral }}</div>
+            </div>
+            <div style="background:#fff;border-radius:12px;padding:8px;text-align:center">
+              <div style="font-size:10px;color:#a05a3a;font-weight:700">そう思わない</div>
+              <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:18px;color:#a05a3a">{{ selected.env.disagree }}</div>
+            </div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ selected.env.noData }}" hint-placeholder-val="{{ true }}">
+          <div style="font-size:12px;color:#8a8258">未回答</div>
+        </sc-if>
+      </div>
+    </div>
+  </div>
+
+  <div style="background:#fbfdfc;border-radius:14px;padding:10px 14px;box-shadow:0 1px 4px rgba(46,125,80,0.05)">
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+      <span style="font-size:12px">📝</span>
+      <span style="font-family:'Oswald',sans-serif;font-weight:600;font-size:11px;letter-spacing:0.04em;color:#5f7a6a">コメント・メモ</span>
+    </div>
+    <textarea readOnly="{{ true }}" value="{{ selected.comment }}" style="width:100%;min-height:40px;background:#fff;border:1px solid #e6f0e9;border-radius:8px;color:#4a6357;font-family:'Inter',sans-serif;font-size:12px;padding:7px;resize:vertical;box-sizing:border-box"></textarea>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isInput }}" hint-placeholder-val="{{ false }}">
+<div style="box-sizing:border-box;width:100%;background:linear-gradient(180deg,#eafaf1,#f5fdf8);border-radius:24px;padding:16px;box-shadow:0 4px 24px rgba(46,125,80,0.12)">
+
+  <div style="{{ topBarStyle }}">
+    <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <label style="display:flex;flex-direction:column;gap:3px;font-size:10px;color:#5f9c7a;font-weight:700;letter-spacing:0.04em;min-width:0">対象スタッフ
+        <select value="{{ inputStaffId }}" onChange="{{ onChangeStaff }}" style="padding:7px 10px;border:1px solid #cfe3d6;border-radius:10px;font-size:13px;min-height:36px;background:#fff;color:#1f3d2c;font-family:'Inter',sans-serif">
+          <sc-for list="{{ staffOptions }}" as="s" hint-placeholder-count="3">
+            <option value="{{ s.id }}">{{ s.name }}</option>
+          </sc-for>
+        </select>
+      </label>
+      <sc-if value="{{ isWide }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;flex-direction:column;gap:3px;font-size:10px;color:#5f9c7a;font-weight:700;letter-spacing:0.04em">店舗<div style="font-size:13px;color:#1f3d2c;font-weight:600;min-height:36px;display:flex;align-items:center">🏬 {{ inputStaffStore }}</div></div>
+      </sc-if>
+      <label style="display:flex;flex-direction:column;gap:3px;font-size:10px;color:#5f9c7a;font-weight:700;letter-spacing:0.04em">評価日
+        <input type="date" value="{{ evaluationDate }}" onChange="{{ onChangeDate }}" style="padding:7px 10px;border:1px solid #cfe3d6;border-radius:10px;font-size:13px;min-height:36px;background:#fff;color:#1f3d2c;font-family:'Inter',sans-serif"/>
+      </label>
+      <label style="display:flex;flex-direction:column;gap:3px;font-size:10px;color:#5f9c7a;font-weight:700;letter-spacing:0.04em">評価者
+        <select value="{{ evaluator }}" onChange="{{ onChangeEvaluator }}" style="padding:7px 10px;border:1px solid #cfe3d6;border-radius:10px;font-size:13px;min-height:36px;background:#fff;color:#1f3d2c;font-family:'Inter',sans-serif">
+          <sc-for list="{{ evaluatorOptions }}" as="ev" hint-placeholder-count="3">
+            <option value="{{ ev.id }}">{{ ev.name }}</option>
+          </sc-for>
+        </select>
+      </label>
+      <div style="flex:1;min-width:180px;display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <span style="font-size:10px;color:#5f9c7a;font-weight:700;letter-spacing:0.04em">評価進捗</span>
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:15px;color:#1f3d2c"><span style="font-size:10px;color:#5f9c7a;margin-right:4px">回答済み</span>{{ answeredCount }} <span style="font-size:11px;color:#8fb39e">/ {{ totalQuestions }}</span><span style="font-size:11px;color:#5f9c7a;margin-left:10px;font-weight:600">残り {{ unansweredCount }}</span></span>
+        </div>
+        <div style="height:9px;border-radius:999px;background:#e0efe5;overflow:hidden"><div style="{{ progressBarStyle }}"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="{{ inputLayoutStyle }}">
+    <div style="{{ catNavStyle }}">
+      <sc-for list="{{ inputCategories }}" as="cat" hint-placeholder-count="8">
+        <sc-if value="{{ cat.showGroupHeader }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size:10px;font-weight:700;letter-spacing:0.08em;color:#5f9c7a;padding:6px 12px 2px">{{ cat.groupLabel }}</div>
+        </sc-if>
+        <div onClick="{{ cat.onNav }}" style="{{ cat.navStyle }}" style-hover="{&quot;background&quot;:&quot;#f5fdf8&quot;}">
+          <span style="{{ cat.navIconStyle }}">{{ cat.statusIcon }}</span>
+          <span style="font-size:12.5px;font-weight:700;color:#33604a">{{ cat.label }}</span>
+          <span style="{{ cat.navCountStyle }}">{{ cat.answeredCount }}/{{ cat.total }}</span>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+      <sc-for list="{{ inputCategories }}" as="cat" hint-placeholder-count="8">
+        <div id="{{ cat.anchorId }}" style="background:#fff;border-radius:18px;box-shadow:0 2px 10px rgba(46,125,80,0.08);overflow:hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #eef6f1;background:#f5fdf8">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              <span style="width:22px;height:22px;border-radius:50%;background:#2e7d50;color:#fff;font-family:'Oswald',sans-serif;font-weight:700;font-size:11px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">{{ cat.num }}</span>
+              <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;color:#1f3d2c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ cat.label }}</span>
+            </div>
+            <span style="{{ cat.headerBadgeStyle }}">{{ cat.headerBadgeLabel }}</span>
+          </div>
+          <sc-if value="{{ cat.hasQuestions }}" hint-placeholder-val="{{ true }}">
+            <div style="padding:5px 6px;display:flex;flex-direction:column;gap:3px">
+              <sc-for list="{{ cat.questions }}" as="q" hint-placeholder-count="5">
+                <div style="{{ q.rowStyle }}">
+                  <sc-if value="{{ isWide }}" hint-placeholder-val="{{ true }}">
+                    <span style="display:flex;align-items:center;gap:5px"><span style="{{ q.markerStyle }}"></span><span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;color:#8fb39e">{{ q.num }}</span></span>
+                    <span style="display:flex;align-items:center;gap:8px;min-width:0"><span style="font-size:13px;color:#1f3d2c;line-height:1.35;min-width:0">{{ q.text }}</span><button onClick="{{ q.toggleCriteria }}" title="YES判定基準を表示" style="{{ q.helpButtonStyle }}">?</button></span>
+                  </sc-if>
+                  <sc-if value="{{ isNarrow }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;gap:8px;align-items:flex-start">
+                      <span style="{{ q.markerStyle }};margin-top:7px"></span>
+                      <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;color:#8fb39e;flex-shrink:0">{{ q.num }}</span>
+                      <span style="font-size:14.5px;color:#1f3d2c;line-height:1.45;flex:1">{{ q.text }}</span>
+                      <button onClick="{{ q.toggleCriteria }}" title="YES判定基準を表示" style="{{ q.helpButtonStyle }};width:24px;height:24px;font-size:13px">?</button>
+                    </div>
+                  </sc-if>
+                  <div style="display:flex;border:1px solid #cfe3d6;border-radius:10px;overflow:hidden;background:#fff">
+                    <button onClick="{{ q.setYes }}" style="{{ q.yesButtonStyle }}">YES</button>
+                    <div style="width:1px;background:#e6f3ea"></div>
+                    <button onClick="{{ q.setNo }}" style="{{ q.noButtonStyle }}">NO</button>
+                    <div style="width:1px;background:#e6f3ea"></div>
+                    <button onClick="{{ q.setUnknown }}" style="{{ q.unknownButtonStyle }}">未確認</button>
+                  </div>
+                  <sc-if value="{{ q.criteriaOpen }}" hint-placeholder-val="{{ false }}">
+                    <div style="{{ q.criteriaBoxStyle }}">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                        <span style="font-size:10px;font-weight:700;letter-spacing:0.06em;color:#2e7d50">YES判定基準</span>
+                        <button onClick="{{ q.toggleCriteria }}" style="background:none;border:none;color:#5f9c7a;font-size:12px;cursor:pointer;padding:0 2px">閉じる ×</button>
+                      </div>
+                      <div style="font-size:13px;color:#1f3d2c;line-height:1.5">{{ q.yesCriteria }}</div>
+                      <sc-if value="{{ q.hasDetail }}" hint-placeholder-val="{{ false }}">
+                        <div style="border-top:1px dashed #bfe6cf;padding-top:6px;margin-top:2px">
+                          <div style="font-size:10px;font-weight:700;letter-spacing:0.06em;color:#2e7d50;margin-bottom:4px">評価基準詳細・具体例</div>
+                          <div style="font-size:12.5px;color:#33604a;line-height:1.55;white-space:pre-line">{{ q.criteriaDetail }}</div>
+                        </div>
+                      </sc-if>
+                    </div>
+                  </sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ cat.noQuestions }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:12px 14px;font-size:12px;color:#8fb39e">有効な質問がありません</div>
+          </sc-if>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="{{ saveBarStyle }}">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <span style="{{ saveStatusStyle }}">{{ saveStatusLabel }}</span>
+      <sc-if value="{{ canSave }}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;gap:8px;font-size:11px;font-weight:700">
+          <span style="background:#eafaf1;color:#2e7d50;padding:3px 10px;border-radius:999px">YES {{ yesCount }}</span>
+          <span style="background:#fbeae4;color:#b5563d;padding:3px 10px;border-radius:999px">NO {{ noCount }}</span>
+          <span style="background:#eef1f3;color:#7a8a93;padding:3px 10px;border-radius:999px">未確認 {{ unknownCount }}</span>
+        </div>
+      </sc-if>
+    </div>
+    <button disabled="{{ !canSave }}" onClick="{{ saveEvaluation }}" style="{{ saveButtonStyle }}">評価を保存</button>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isResult }}" hint-placeholder-val="{{ false }}">
+<div style="box-sizing:border-box;width:100%;background:linear-gradient(180deg,#eafaf1,#f5fdf8);border-radius:24px;padding:20px;box-shadow:0 4px 24px rgba(46,125,80,0.12)">
+  <div style="max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
+    <div style="text-align:center">
+      <div style="display:inline-flex;align-items:center;gap:6px;background:#fff;border-radius:999px;padding:6px 16px;box-shadow:0 1px 4px rgba(0,0,0,0.06)">
+        <span style="font-size:15px">🌱</span>
+        <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;letter-spacing:0.06em;color:#2e7d50">評価完了</span>
+      </div>
+    </div>
+    <div style="background:#fff;border-radius:20px;box-shadow:0 2px 10px rgba(46,125,80,0.08);padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#a8e6c1,#5cb98a);display:flex;align-items:center;justify-content:center;font-family:'Oswald',sans-serif;font-weight:700;font-size:20px;color:#fff;flex-shrink:0">{{ resultStaffInitial }}</div>
+        <div>
+          <div style="font-size:11px;color:#5f9c7a;font-weight:700">🏬 {{ resultStaffStore }}</div>
+          <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:22px;color:#1f3d2c">{{ resultStaffName }}</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;background:radial-gradient(circle at 30% 30%,#fdf9e0,#eafaf1 70%);border-radius:16px;padding:10px 16px">
+        <span style="font-size:11px;color:#5f9c7a;font-weight:700">👑 総合</span>
+        <span style="{{ resultOverall.plateStyle }}">{{ resultOverall.label }}</span>
+        <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:30px;color:#1f3d2c">{{ resultOverall.scoreLabel }}<span style="font-size:13px;color:#7ba98d;font-weight:600">/100</span></span>
+      </div>
+    </div>
+    <div style="background:#fff;border-radius:20px;box-shadow:0 2px 10px rgba(46,125,80,0.08);padding:14px 16px;display:grid;grid-template-columns:1fr 1fr;gap:8px 16px">
+      <sc-for list="{{ resultCategories }}" as="c" hint-placeholder-count="8">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #eef6f1;gap:8px">
+          <span style="font-size:13px;color:#33604a;font-weight:600">{{ c.label }}</span>
+          <div style="display:flex;align-items:baseline;gap:6px"><span style="{{ c.plateStyle }}">{{ c.rankLabel }}</span><span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:15px;color:#1f3d2c">{{ c.scoreLabel }}</span></div>
+        </div>
+      </sc-for>
+    </div>
+    <div style="text-align:center">
+      <button onClick="{{ goToCardFromResult }}" style="background:#2e7d50;color:#fff;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;padding:12px 28px;cursor:pointer">個人能力を見る →</button>
+    </div>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isEnvInput }}" hint-placeholder-val="{{ false }}">
+<div style="box-sizing:border-box;width:100%;background:linear-gradient(180deg,#fbf9ec,#fdfdf5);border-radius:24px;padding:16px;box-shadow:0 4px 24px rgba(120,100,30,0.10)">
+
+  <div style="{{ topBarStyle }}">
+    <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <label style="display:flex;flex-direction:column;gap:3px;font-size:10px;color:#8a7a3a;font-weight:700;letter-spacing:0.04em;min-width:0">回答するスタッフ
+        <select value="{{ envStaffId }}" onChange="{{ onChangeEnvStaff }}" style="padding:7px 10px;border:1px solid #e3dbb4;border-radius:10px;font-size:13px;min-height:36px;background:#fff;color:#1f3d2c;font-family:'Inter',sans-serif">
+          <sc-for list="{{ staffOptions }}" as="s" hint-placeholder-count="3">
+            <option value="{{ s.id }}">{{ s.name }}</option>
+          </sc-for>
+        </select>
+      </label>
+      <sc-if value="{{ isWide }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;flex-direction:column;gap:3px;font-size:10px;color:#8a7a3a;font-weight:700;letter-spacing:0.04em">店舗<div style="font-size:13px;color:#1f3d2c;font-weight:600;min-height:36px;display:flex;align-items:center">🏬 {{ envStaffStore }}</div></div>
+      </sc-if>
+      <label style="display:flex;flex-direction:column;gap:3px;font-size:10px;color:#8a7a3a;font-weight:700;letter-spacing:0.04em">回答日
+        <input type="date" value="{{ envDate }}" onChange="{{ onChangeEnvDate }}" style="padding:7px 10px;border:1px solid #e3dbb4;border-radius:10px;font-size:13px;min-height:36px;background:#fff;color:#1f3d2c;font-family:'Inter',sans-serif"/>
+      </label>
+      <div style="flex:1;min-width:180px;display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <span style="font-size:10px;color:#8a7a3a;font-weight:700;letter-spacing:0.04em">回答進捗</span>
+          <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:15px;color:#1f3d2c"><span style="font-size:10px;color:#8a7a3a;margin-right:4px">回答済み</span>{{ envAnsweredCount }} <span style="font-size:11px;color:#b3a76a">/ {{ envTotal }}</span><span style="font-size:11px;color:#8a7a3a;margin-left:10px;font-weight:600">残り {{ envUnansweredCount }}</span></span>
+        </div>
+        <div style="height:9px;border-radius:999px;background:#efe9d0;overflow:hidden"><div style="{{ envProgressBarStyle }}"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="background:#fff;border-radius:18px;box-shadow:0 2px 10px rgba(120,100,30,0.08);overflow:hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #f1eddb;background:#fdfbee;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0">
+        <span style="font-size:15px">👥</span>
+        <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;color:#5a5320">職場環境チェック</span>
+      </div>
+      <span style="font-size:11px;color:#8a8258;font-weight:600">本人回答・能力評価には影響しません</span>
+    </div>
+    <div style="padding:5px 6px;display:flex;flex-direction:column;gap:3px">
+      <sc-for list="{{ envQuestions }}" as="q" hint-placeholder-count="10">
+        <div style="{{ q.rowStyle }}">
+          <sc-if value="{{ isWide }}" hint-placeholder-val="{{ true }}">
+            <span style="display:flex;align-items:center;gap:5px"><span style="{{ q.markerStyle }}"></span><span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;color:#b3a76a">{{ q.num }}</span></span>
+            <span style="font-size:13px;color:#1f3d2c;line-height:1.35;min-width:0">{{ q.text }}</span>
+          </sc-if>
+          <sc-if value="{{ isNarrow }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;gap:8px;align-items:flex-start">
+              <span style="{{ q.markerStyle }};margin-top:7px"></span>
+              <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;color:#b3a76a;flex-shrink:0">{{ q.num }}</span>
+              <span style="font-size:14.5px;color:#1f3d2c;line-height:1.45">{{ q.text }}</span>
+            </div>
+          </sc-if>
+          <div style="display:flex;border:1px solid #e3dbb4;border-radius:10px;overflow:hidden;background:#fff">
+            <button onClick="{{ q.setAgree }}" style="{{ q.agreeButtonStyle }}">そう思う</button>
+            <div style="width:1px;background:#f1eddb"></div>
+            <button onClick="{{ q.setNeutral }}" style="{{ q.neutralButtonStyle }}">どちらとも</button>
+            <div style="width:1px;background:#f1eddb"></div>
+            <button onClick="{{ q.setDisagree }}" style="{{ q.disagreeButtonStyle }}">そう思わない</button>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="{{ saveBarStyle }}">
+    <span style="{{ envSaveStatusStyle }}">{{ envSaveStatusLabel }}</span>
+    <button disabled="{{ !envCanSave }}" onClick="{{ saveEnvCheck }}" style="{{ envSaveButtonStyle }}">回答を保存</button>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isEnvResult }}" hint-placeholder-val="{{ false }}">
+<div style="box-sizing:border-box;width:100%;background:linear-gradient(180deg,#fbf9ec,#fdfdf5);border-radius:24px;padding:20px;box-shadow:0 4px 24px rgba(120,100,30,0.10)">
+  <div style="max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
+    <div style="text-align:center">
+      <div style="display:inline-flex;align-items:center;gap:6px;background:#fff;border-radius:999px;padding:6px 16px;box-shadow:0 1px 4px rgba(0,0,0,0.06)">
+        <span style="font-size:15px">👥</span>
+        <span style="font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;letter-spacing:0.06em;color:#8a7a3a">職場環境チェック 回答完了</span>
+      </div>
+    </div>
+    <div style="background:#fff;border-radius:20px;box-shadow:0 2px 10px rgba(120,100,30,0.08);padding:16px 18px">
+      <div style="font-size:11px;color:#8a8258;font-weight:600">🏬 {{ envResultStaffStore }}</div>
+      <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:20px;color:#1f3d2c;margin-bottom:12px">{{ envResultStaffName }}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+        <div style="background:#fdfbee;border-radius:12px;padding:10px;text-align:center">
+          <div style="font-size:10px;color:#4a7a3a;font-weight:700">そう思う</div>
+          <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:24px;color:#2e7d50">{{ envResultAgree }}</div>
+        </div>
+        <div style="background:#fdfbee;border-radius:12px;padding:10px;text-align:center">
+          <div style="font-size:10px;color:#7a7355;font-weight:700">どちらとも</div>
+          <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:24px;color:#7a7355">{{ envResultNeutral }}</div>
+        </div>
+        <div style="background:#fdfbee;border-radius:12px;padding:10px;text-align:center">
+          <div style="font-size:10px;color:#a05a3a;font-weight:700">そう思わない</div>
+          <div style="font-family:'Oswald',sans-serif;font-weight:700;font-size:24px;color:#a05a3a">{{ envResultDisagree }}</div>
+        </div>
+      </div>
+      <div style="font-size:11px;color:#8a8258;margin-top:10px;text-align:center">本人回答・能力評価には影響しません</div>
+    </div>
+    <div style="text-align:center">
+      <button onClick="{{ goListFromEnvResult }}" style="background:#2e7d50;color:#fff;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;padding:12px 28px;cursor:pointer">一覧に戻る</button>
+    </div>
+  </div>
+</div>
+</sc-if>
+
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+
+  GROUPS = [
+    { key: 'work', label: '勤務' },
+    { key: 'skill', label: 'スキル' }
+  ];
+
+  CATEGORIES = [
+    { key: 'work_attitude', group: 'work', label: '勤務姿勢' },
+    { key: 'manner', group: 'work', label: 'マナー' },
+    { key: 'service', group: 'skill', label: '接客' },
+    { key: 'reception', group: 'skill', label: '受付' },
+    { key: 'knowledge', group: 'skill', label: '知識' },
+    { key: 'proposal', group: 'skill', label: '提案力' },
+    { key: 'handover', group: 'skill', label: 'お渡し' },
+    { key: 'store_ops', group: 'skill', label: '店舗運営' }
+  ];
+
+
+
+
+  RANK_COLORS = { S: '#f8b4c0', A: '#f06292', B: '#e53935', C: '#ffd54f', D: '#c9a227', E: '#4a90d9' };
+  UNRATED_COLOR = '#c7d0d8';
+
+  // Work-condition profile — separate from ability scoring, no dedicated screen yet.
+  // StaffProfile — work conditions. Never used in scoring / ranking.
+  WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日'];
+  AVAILABILITY = [{ value: 'ok', label: '○' }, { value: 'partial', label: '△' }, { value: 'no', label: '×' }];
+  ROLES = ['スタッフ', 'リーダー', '副店長', '店長'];
+  EMPLOYMENT_TYPES = ['正社員', 'パート', 'アルバイト', '契約社員'];
+
+  SHIFT_KEYS = ['A', 'B'];
+  DAY_KEYS = [
+    { key: 'monday', label: '月' }, { key: 'tuesday', label: '火' }, { key: 'wednesday', label: '水' }, { key: 'thursday', label: '木' },
+    { key: 'friday', label: '金' }, { key: 'saturday', label: '土' }, { key: 'sunday', label: '日' }
+  ];
+  templateDisplayName(t) { return t.startTime ? t.name : `${t.name}（指定なし）`; }
+
+  shortTime(t) { return t ? String(parseInt(t.split(':')[0], 10)) + (t.split(':')[1] !== '00' ? ':' + t.split(':')[1] : '') : ''; }
+
+  availabilityLabel(v) { const a = this.AVAILABILITY.find(x => x.value === v); return a ? a.label : '—'; }
+  availabilityStyle(v) {
+    const c = v === 'ok' ? { bg: '#eafaf1', fg: '#2e7d50' } : v === 'partial' ? { bg: '#fdf6e0', fg: '#9a7a1f' } : { bg: '#f1f3f5', fg: '#7a8a93' };
+    return `display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:${c.bg};color:${c.fg};font-weight:700;font-size:13px`;
+  }
+  profileFor(staffId) { return this.state.profiles[staffId]; }
+
+  // ---- Data access (sds-data.js; swapped for GAS API in production) ----
+  get STAFF() { return this.state.staff || []; }
+  get QUESTIONS() { return this.state.questions || []; }
+  get ENV_QUESTIONS() { return this.state.envQuestions || []; }
+  get EVALUATORS() { return this.state.users || []; }
+  get STORES() { return this.state.stores || []; }
+  get SHIFT_TEMPLATES() { return this.state.shiftTemplates || []; }
+
+  async loadAll() {
+    const api = this.api;
+    const [currentUser, staff, stores, users, questions, envQuestions, shiftTemplates, profiles, records, envRecords, abilities, abilityMaster] = await Promise.all([
+      api.getCurrentUser(), api.getStaff(), api.getStores(), api.getUsers(), api.getQuestions(), api.getWorkplaceQuestions(), api.getShiftTemplates(), api.getAllStaffProfiles(), api.getEvaluations(), api.getWorkplaceChecks(), api.getAllStaffSpecialAbilities(), api.getSpecialAbilityMaster()
+    ]);
+    const evaluators = users.filter(u => u.role === 'ADMIN' || u.role === 'EVALUATOR');
+    this.setState(s => ({
+      currentUser, staff, stores, users: evaluators, allUsers: users, questions, envQuestions, shiftTemplates, profiles, records, envRecords, abilities, abilityMaster, ready: true,
+      inputStaffId: s.inputStaffId || (staff[0] && staff[0].id), envStaffId: s.envStaffId || (staff[0] && staff[0].id),
+      evaluator: s.evaluator || (evaluators[0] && evaluators[0].id)
+    }));
+  }
+
+  state = {
+    view: 'list', selected: 0,
+    inputStaffId: null, evaluationDate: new Date().toISOString().slice(0, 10), evaluator: null,
+    answers: {},
+    records: [],
+    lastResultStaffId: null,
+    envStaffId: null, envDate: new Date().toISOString().slice(0, 10), envAnswers: {},
+    envRecords: [], lastEnvResult: null,
+    openCriteriaId: null,
+    profiles: {}, profileEditOpen: false, profileDraft: null, profileShiftTab: 'A'
+  };
+
+  constructor(props) {
+    super(props);
+    this.state.staff = []; this.state.stores = []; this.state.users = []; this.state.questions = []; this.state.envQuestions = []; this.state.shiftTemplates = [];
+    this.state.profiles = {}; this.state.records = []; this.state.envRecords = []; this.state.ready = false;
+    this.state.isNarrow = typeof window !== 'undefined' && window.innerWidth < 760;
+  }
+
+  componentDidMount() {
+    import('./sds-data.js').then(mod => { this.api = mod.api; return this.loadAll(); }).catch(err => console.error('data layer load failed', err));
+    this._onResize = () => {
+      const narrow = window.innerWidth < 760;
+      if (narrow !== this.state.isNarrow) this.setState({ isNarrow: narrow });
+    };
+    window.addEventListener('resize', this._onResize);
+  }
+
+  componentWillUnmount() {
+    window.removeEventListener('resize', this._onResize);
+  }
+
+  scrollToCategory(key) {
+    const el = document.getElementById('cat-' + key);
+    if (!el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY - (this.state.isNarrow ? 120 : 110);
+    window.scrollTo({ top, behavior: 'smooth' });
+  }
+
+  activeQuestionsFor(category) {
+    return this.QUESTIONS.filter(q => q.category === category && q.active).sort((a, b) => a.displayOrder - b.displayOrder);
+  }
+
+
+
+
+
+  scoreToRank(s) {
+    if (s >= 90) return 'S';
+    if (s >= 80) return 'A';
+    if (s >= 70) return 'B';
+    if (s >= 60) return 'C';
+    if (s >= 50) return 'D';
+    return 'E';
+  }
+
+  plateStyle(rank, w, h, fs) {
+    if (rank === null) {
+      return `display:inline-flex;align-items:center;justify-content:center;min-width:${w + 14}px;height:${h}px;padding:0 4px;background:${this.UNRATED_COLOR};color:#4a5560;font-family:'Oswald',sans-serif;font-weight:700;font-size:${Math.max(fs - 5, 10)}px;border-radius:3px`;
+    }
+    return `display:inline-flex;align-items:center;justify-content:center;min-width:${w}px;height:${h}px;padding:0 4px;background:${this.RANK_COLORS[rank]};color:#12283b;font-family:'Oswald',sans-serif;font-weight:700;font-size:${fs}px;border-radius:3px;box-shadow:inset 0 -2px 0 rgba(0,0,0,0.12)`;
+  }
+
+  categoryDisplay(score, w, h, fs) {
+    if (score === null || score === undefined || Number.isNaN(score)) return { label: '未評価', scoreLabel: '—', plateStyle: this.plateStyle(null, w, h, fs) };
+    const rank = this.scoreToRank(score);
+    return { label: rank, scoreLabel: String(score), plateStyle: this.plateStyle(rank, w, h, fs) };
+  }
+
+  abilityPlateStyle(tier) {
+    const styles = {
+      gold: 'background:linear-gradient(180deg,#fff3c4,#f4d35e);color:#5a4300;box-shadow:inset 0 -2px 0 rgba(0,0,0,0.08)',
+      good: 'background:linear-gradient(180deg,#d7f2e2,#a8e6c1);color:#1f5c3a;box-shadow:inset 0 -2px 0 rgba(0,0,0,0.06)',
+      caution: 'background:#eef1ec;color:#8a9188;box-shadow:none'
+    };
+    return `display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:999px;font-weight:700;font-size:13px;white-space:nowrap;${styles[tier]}`;
+  }
+
+  buildAbilities(scores) {
+    const tierFor = (score, hi, mid) => score === null ? { symbol: '☆', tier: 'caution' } : score >= hi ? { symbol: '★', tier: 'gold' } : score >= mid ? { symbol: '★', tier: 'good' } : { symbol: '☆', tier: 'caution' };
+    const items = [
+      { ...tierFor(scores.service, 85, 65), label: '接客上手' },
+      { ...tierFor(scores.knowledge, 85, 65), label: '技術知識' },
+      { ...tierFor(scores.store_ops, 85, 65), label: '繁忙対応' },
+      { ...tierFor(scores.proposal, 85, 65), label: '提案上手' }
+    ];
+    return items.map(it => ({ ...it, plateStyle: this.abilityPlateStyle(it.tier) }));
+  }
+
+  latestRecord(staffId) {
+    const recs = this.state.records.filter(r => r.staffId === staffId).sort((a, b) => a.evaluationDate.localeCompare(b.evaluationDate));
+    return recs[recs.length - 1];
+  }
+
+  allRecords(staffId) {
+    return this.state.records.filter(r => r.staffId === staffId).sort((a, b) => a.evaluationDate.localeCompare(b.evaluationDate));
+  }
+
+  latestEnvRecord(staffId) {
+    const recs = this.state.envRecords.filter(r => r.staffId === staffId).sort((a, b) => a.responseDate.localeCompare(b.responseDate));
+    return recs[recs.length - 1];
+  }
+
+  strengthWeak(rec) {
+    const withScores = this.CATEGORIES.map((c, i) => ({ key: c.key, label: c.label, order: i, score: rec.scores[c.key] })).filter(c => c.score !== null);
+    if (withScores.length === 0) return { strength: null, weak: null };
+    const strength = withScores.reduce((best, c) => (c.score > best.score || (c.score === best.score && c.order < best.order)) ? c : best);
+    const weak = withScores.reduce((worst, c) => (c.score < worst.score || (c.score === worst.score && c.order < worst.order)) ? c : worst);
+    return { strength, weak };
+  }
+
+  buildPerson(staff) {
+    const rec = this.latestRecord(staff.id) || { scores: Object.fromEntries([...this.CATEGORIES.map(c => [c.key, null]), ['overall', null]]), ranks: Object.fromEntries([...this.CATEGORIES.map(c => [c.key, null]), ['overall', null]]), answers: [], evaluator: '', evaluationDate: '' };
+    const CATEGORY_ICONS = { work_attitude: '📦', manner: '🙂', service: '💗', reception: '📋', knowledge: '💡', proposal: '📊', handover: '📦', store_ops: '🏬' };
+    const categories = this.CATEGORIES.map(c => {
+      const raw = (rec.scores[c.key] === undefined) ? null : rec.scores[c.key];
+      const d = this.categoryDisplay(raw, 48, 38, 21);
+      const pct = raw === null ? 0 : raw;
+      const fillColor = raw === null ? '#d7e2da' : '#4fbf7a';
+      return {
+        key: c.key, label: c.label, icon: CATEGORY_ICONS[c.key], rankLabel: d.label, scoreLabel: d.scoreLabel, plateStyle: d.plateStyle,
+        gaugeStyle: `height:100%;width:${pct}%;background:${fillColor};border-radius:999px`,
+        isWorkAttitude: c.key === 'work_attitude', isManner: c.key === 'manner', isService: c.key === 'service', isReception: c.key === 'reception',
+        isKnowledge: c.key === 'knowledge', isProposal: c.key === 'proposal', isHandover: c.key === 'handover', isStoreOps: c.key === 'store_ops'
+      };
+    });
+    const overallD = this.categoryDisplay(rec.scores.overall, 34, 30, 17);
+    const overallXlD = this.categoryDisplay(rec.scores.overall, 120, 100, 58);
+    const { strength, weak } = this.strengthWeak(rec);
+    const historyRecs = this.allRecords(staff.id);
+    const history = historyRecs.map((r, i, arr) => {
+      const d = this.categoryDisplay(r.scores.overall, 26, 22, 13);
+      const delta = i === 0 || arr[i - 1].scores.overall === null || r.scores.overall === null ? null : r.scores.overall - arr[i - 1].scores.overall;
+      const deltaLabel = delta === null ? '' : (delta > 0 ? `+${delta} ↑` : delta < 0 ? `${delta} ↓` : '±0');
+      const deltaStyle = `font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;color:${delta > 0 ? '#1f9d55' : delta < 0 ? '#d64545' : '#5b7a91'}`;
+      const arrowStyle = i < arr.length - 1 ? 'font-size:14px;color:#9cc7ab' : 'display:none';
+      return { period: r.evaluationDate, label: d.label, scoreLabel: d.scoreLabel, plateStyle: d.plateStyle, deltaLabel, deltaStyle, arrowStyle };
+    });
+    const envRec = this.latestEnvRecord(staff.id);
+    const env = envRec
+      ? { hasData: true, noData: false, date: envRec.responseDate,
+          agree: envRec.answers.filter(a => a.value === 'agree').length,
+          neutral: envRec.answers.filter(a => a.value === 'neutral').length,
+          disagree: envRec.answers.filter(a => a.value === 'disagree').length }
+      : { hasData: false, noData: true, date: '' };
+
+    const prof = this.profileFor(staff.id) || { name: staff.name, store: staff.store, role: staff.role, employmentType: staff.employmentType, shiftPatterns: { A: {}, B: {} }, availableShiftTemplateIds: [], saturdayAvailability: 'no', sundayAvailability: 'no', busySeasonAvailability: 'no', otherStoreSupport: 'no' };
+    const shiftPatterns = this.SHIFT_KEYS.map(k => {
+      const week = prof.shiftPatterns[k];
+      const on = this.DAY_KEYS.filter(d => week[d.key] && week[d.key].enabled);
+      return {
+        key: k, label: k + '週', summary: `週${on.length}日`,
+        weekdaysLabel: on.map(d => `${d.label} ${this.shortTime(week[d.key].start)}-${this.shortTime(week[d.key].end)}`).join(' / ') || '勤務なし'
+      };
+    });
+    const availableTemplates = this.SHIFT_TEMPLATES.filter(t => t.active && (prof.availableShiftTemplateIds || []).includes(t.id)).map(t => this.templateDisplayName(t));
+    const availableShiftsLabel = availableTemplates.length ? availableTemplates.join('・') : '—';
+    const availabilityItems = [
+      { label: '土曜', value: prof.saturdayAvailability },
+      { label: '日曜', value: prof.sundayAvailability },
+      { label: '繁忙期', value: prof.busySeasonAvailability },
+      { label: '他店舗応援', value: prof.otherStoreSupport }
+    ].map(a => ({ ...a, mark: this.availabilityLabel(a.value), markStyle: this.availabilityStyle(a.value) }));
+    const profile = { role: prof.role, employmentType: prof.employmentType, shiftPatterns, availabilityItems, availableShiftsLabel };
+
+    return {
+      id: staff.id, name: prof.name, store: prof.store, initial: prof.name.slice(0, 1), profile,
+      categories,
+      overall: { label: overallD.label, scoreLabel: overallD.scoreLabel, plateStyle: overallD.plateStyle, plateStyleXl: overallXlD.plateStyle },
+      strength: strength ? { ...this.categoryDisplay(strength.score, 32, 28, 16), gaugeStyle: `height:100%;width:${strength.score}%;background:#4fbf7a;border-radius:999px` } : { label: '—', scoreLabel: '', plateStyle: this.plateStyle(null, 32, 28, 16), gaugeStyle: 'height:100%;width:0%' },
+      strengthLabel: strength ? strength.label : 'まだ評価がありません',
+      weak: weak ? { ...this.categoryDisplay(weak.score, 32, 28, 16), gaugeStyle: `height:100%;width:${weak.score}%;background:#4fbf7a;border-radius:999px` } : { label: '—', scoreLabel: '', plateStyle: this.plateStyle(null, 32, 28, 16), gaugeStyle: 'height:100%;width:0%' },
+      weakLabel: weak ? weak.label : 'まだ評価がありません',
+      abilities: ((this.state.abilities || {})[staff.id] || []).map(ab => ({
+        id: ab.id, label: ab.name, symbol: ab.icon || '★', description: ab.description,
+        sourceLabel: ab.isAuto && ab.isManual ? '評価から自動取得 ＋ 手動付与' : ab.isAuto ? '評価から自動取得' : '手動付与',
+        grantInfo: ab.isManual ? `${ab.grantedBy}（${ab.grantedAt}）${ab.note ? '：' + ab.note : ''}` : '',
+        hasGrantInfo: !!ab.isManual,
+        isOpen: this.state.openAbilityId === ab.id,
+        toggle: () => this.setState(s => ({ openAbilityId: s.openAbilityId === ab.id ? null : ab.id })),
+        plateStyle: this.abilityPlateStyle(ab.type === 'TITLE' ? 'gold' : 'good') + ';cursor:pointer;position:relative'
+      })),
+      hasAbilities: (((this.state.abilities || {})[staff.id]) || []).length > 0,
+      noAbilities: (((this.state.abilities || {})[staff.id]) || []).length === 0,
+      history, env,
+      hasEvaluation: !!rec.id, noEvaluation: !rec.id,
+      motivationMessage: rec.id ? 'これからも一緒にステップアップ！' : 'まだ評価がありません。最初の評価からスタートしましょう！',
+      comment: rec.id ? rec.evaluator + 'による評価（' + rec.evaluationDate + '）' : 'まだ評価がありません'
+    };
+  }
+
+  // ---------- ADMIN master management ----------
+  async loadMaster() {
+    if (!this.api || !this.state.currentUser) return;
+    try {
+      const [master, staffAdmin] = await Promise.all([this.api.getMasterData(this.state.currentUser.userId), this.api.getStaffAdminList(this.state.currentUser.userId)]);
+      this.setState({ master, staffAdmin });
+    } catch (err) { console.error(err); }
+  }
+
+  adminSet(patch) { this.setState(s => ({ adminDraft: { ...s.adminDraft, ...patch } })); }
+
+  adminVals(isNarrow) {
+    const isAdminView = this.state.view === 'admin';
+    const tab = this.state.adminTab || 'staff';
+    const STATUS_LABEL = { ACTIVE: '在籍', INACTIVE: '休職・停止', RETIRED: '退職' };
+    const sf = this.state.staffFilter || { q: '', storeId: '', status: 'ACTIVE' };
+    const staffAdmin = (this.state.staffAdmin || []).filter(s => (!sf.q || s.name.includes(sf.q) || s.id.includes(sf.q)) && (!sf.storeId || s.storeId === sf.storeId) && (!sf.status || s.status === sf.status));
+    const master = this.state.master || { stores: [], shiftTemplates: [], abilities: [], questions: [] };
+    const draft = this.state.adminDraft;
+    const type = this.state.adminEditType;
+    const tabBtn = (key, label) => ({ key, label, style: `padding:8px 16px;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;cursor:pointer;background:${tab === key ? '#2e7d50' : '#fff'};color:${tab === key ? '#fff' : '#33604a'};box-shadow:0 1px 4px rgba(46,125,80,0.08)`, select: () => this.setState({ adminTab: key }) });
+    const badge = (active) => `font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:${active ? '#eafaf1' : '#f1f3f5'};color:${active ? '#2e7d50' : '#7a8a93'}`;
+    const rowStyle = 'display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;background:#fff;border:1px solid #e6f3ea;cursor:pointer';
+    const CAT = ['勤務姿勢', 'マナー', '接客', '受付', '知識', '提案力', 'お渡し', '店舗運営'];
+    const open = (t, d) => this.setState({ adminEditOpen: true, adminEditType: t, adminDraft: d, adminWarnAck: false });
+    const questionChanged = type === 'question' && draft && draft.id && (() => { const o = master.questions.find(q => q.id === draft.id); return o && (o.text !== draft.text || o.category !== draft.category || o.group !== draft.group || o.yesCriteria !== draft.yesCriteria || o.criteriaDetail !== draft.criteriaDetail); })();
+    return {
+      isAdmin: isAdminView,
+      adminTabStyle: this.state.view === 'admin' ? undefined : undefined,
+      goAdmin: () => { this.setState({ view: 'admin' }); this.loadMaster(); },
+      adminTabs: [tabBtn('staff', 'スタッフ'), tabBtn('stores', '店舗'), tabBtn('shifts', 'シフトパターン'), tabBtn('abilities', '特殊能力・称号'), tabBtn('questions', '評価質問')],
+      adminIsStaff: tab === 'staff', adminIsStores: tab === 'stores', adminIsShifts: tab === 'shifts', adminIsAbilities: tab === 'abilities', adminIsQuestions: tab === 'questions',
+      adminStaff: staffAdmin.map(s => ({
+        ...s, statusLabel: STATUS_LABEL[s.status] || s.status, rowStyle,
+        statusStyle: `font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:${s.status === 'ACTIVE' ? '#eafaf1' : s.status === 'INACTIVE' ? '#fdf6e0' : '#f1f3f5'};color:${s.status === 'ACTIVE' ? '#2e7d50' : s.status === 'INACTIVE' ? '#9a7a1f' : '#7a8a93'}`,
+        edit: () => open('staff', { ...s })
+      })),
+      adminStaffCount: staffAdmin.length,
+      adminStaffFilterQ: sf.q, adminStaffFilterStore: sf.storeId, adminStaffFilterStatus: sf.status,
+      adminStaffFilterKey: 'sf-' + (this.state.staffAdmin ? this.state.staffAdmin.length : 0),
+      adminOnFilterQ: (e) => this.setState({ staffFilter: { ...sf, q: e.target.value } }),
+      adminOnFilterStore: (e) => this.setState({ staffFilter: { ...sf, storeId: e.target.value } }),
+      adminOnFilterStatus: (e) => this.setState({ staffFilter: { ...sf, status: e.target.value } }),
+      adminStoreOptions: master.stores.filter(s => s.active),
+      adminAddStaff: () => open('staff', { id: null, isNew: true, name: '', storeId: (master.stores.find(s => s.active) || {}).id || '', role: 'スタッフ', employmentType: 'パート', joinedDate: new Date().toISOString().slice(0, 10), status: 'ACTIVE' }),
+      adminIsStaffEdit: type === 'staff',
+      adminStaffIsNew: !!(draft && draft.isNew),
+      adminStaffIsExisting: !!(draft && !draft.isNew),
+      adminOnStaffId: (e) => this.adminSet({ id: e.target.value, idError: '' }),
+      adminStaffIdError: (draft && draft.idError) || '',
+      adminHasStaffIdError: !!(draft && draft.idError),
+      adminOnStoreId: (e) => this.adminSet({ storeId: e.target.value }),
+      adminOnRole: (e) => this.adminSet({ role: e.target.value }),
+      adminOnEmployment: (e) => this.adminSet({ employmentType: e.target.value }),
+      adminOnJoined: (e) => this.adminSet({ joinedDate: e.target.value }),
+      adminOnStatus: (e) => this.adminSet({ status: e.target.value }),
+      adminStores: master.stores.map(s => ({ ...s, badgeStyle: badge(s.active), badgeLabel: s.active ? '有効' : '無効', useLabel: s.inUse ? 'スタッフ所属あり' : '', rowStyle, edit: () => open('store', { ...s }) })),
+      adminShifts: master.shiftTemplates.map(t => ({ ...t, timeLabel: t.startTime ? `${t.startTime}〜${t.endTime}` : '指定なし', badgeStyle: badge(t.active), badgeLabel: t.active ? '有効' : '無効', useLabel: t.inUse ? '紐付けあり' : '', rowStyle, edit: () => open('shift', { ...t }) })),
+      adminAbilities: master.abilities.map(a => ({ ...a, typeLabel: a.type === 'TITLE' ? '称号' : '特殊能力', autoLabel: a.rules.length ? `自動判定 ${a.rules.length}条件` : '手動専用', badgeStyle: badge(a.active), badgeLabel: a.active ? '有効' : '無効', useLabel: a.inUse ? '手動付与あり' : '', rowStyle, edit: () => open('ability', { ...a, rules: a.rules.map(r => ({ ...r })) }) })),
+      adminQuestions: master.questions.map(q => ({ ...q, badgeStyle: badge(q.active), badgeLabel: q.active ? '有効' : '無効', rowStyle, edit: () => open('question', { ...q }) })),
+      adminQuestionCount: master.questions.filter(q => q.active).length,
+      adminAddStore: () => open('store', { id: null, name: '', displayOrder: master.stores.length + 1, active: true }),
+      adminAddShift: () => open('shift', { id: null, name: '', startTime: '', endTime: '', displayOrder: master.shiftTemplates.length + 1, active: true }),
+      adminAddAbility: () => open('ability', { id: null, name: '', type: 'SPECIAL_ABILITY', description: '', icon: '★', displayOrder: master.abilities.length + 1, active: true, rules: [] }),
+      adminAddQuestion: () => open('question', { id: null, group: 'スキル', category: '接客', text: '', yesCriteria: '', criteriaDetail: '', displayOrder: 1, active: true }),
+      adminEditOpen: !!this.state.adminEditOpen,
+      adminIsStore: type === 'store', adminIsShift: type === 'shift', adminIsAbility: type === 'ability', adminIsQuestion: type === 'question',
+      adminEditTitle: ({ staff: 'スタッフ', store: '店舗', shift: 'シフトパターン', ability: '特殊能力・称号', question: '評価質問' }[type] || '') + (draft && draft.id && !draft.isNew ? ' を編集' : ' を追加'),
+      adminShowActiveToggle: !!(draft && draft.id) && type !== 'staff',
+      adminDraft: draft || {},
+      adminDraftKey: 'adm-' + type + '-' + (draft ? draft.id || 'new' : 'none'),
+      adminIsExisting: !!(draft && draft.id),
+      adminActiveLabel: draft && draft.active ? '有効' : '無効',
+      adminActiveStyle: `min-height:36px;padding:0 14px;border-radius:999px;border:1px solid ${draft && draft.active ? '#2e7d50' : '#cfe3d6'};background:${draft && draft.active ? '#2e7d50' : '#fff'};color:${draft && draft.active ? '#fff' : '#7a8a93'};font-weight:700;font-size:12px;cursor:pointer`,
+      adminToggleActive: () => this.adminSet({ active: !(draft && draft.active) }),
+      adminOnName: (e) => this.adminSet({ name: e.target.value }),
+      adminOnOrder: (e) => this.adminSet({ displayOrder: e.target.value }),
+      adminOnStart: (e) => this.adminSet({ startTime: e.target.value }),
+      adminOnEnd: (e) => this.adminSet({ endTime: e.target.value }),
+      adminOnType: (e) => this.adminSet({ type: e.target.value }),
+      adminOnDesc: (e) => this.adminSet({ description: e.target.value }),
+      adminOnIcon: (e) => this.adminSet({ icon: e.target.value }),
+      adminOnGroup: (e) => this.adminSet({ group: e.target.value }),
+      adminOnCategory: (e) => this.adminSet({ category: e.target.value }),
+      adminOnText: (e) => this.adminSet({ text: e.target.value }),
+      adminOnCriteria: (e) => this.adminSet({ yesCriteria: e.target.value }),
+      adminOnDetail: (e) => this.adminSet({ criteriaDetail: e.target.value }),
+      adminRules: (draft && draft.rules ? draft.rules : []).map((r, i) => ({
+        key: 'rule-' + i, ruleType: r.ruleType, target: r.target || '', operator: r.operator || '>=', value: r.value === undefined || r.value === null ? '' : String(r.value),
+        isCategory: r.ruleType === 'CATEGORY_SCORE', isOverall: r.ruleType === 'OVERALL_SCORE', isAnswer: r.ruleType === 'ANSWER',
+        onType: (e) => this.adminSetRule(i, { ruleType: e.target.value, target: e.target.value === 'CATEGORY_SCORE' ? '接客' : e.target.value === 'ANSWER' ? 'Q001' : null, operator: e.target.value === 'ANSWER' ? '==' : '>=', value: e.target.value === 'ANSWER' ? 'YES' : 80 }),
+        onTarget: (e) => this.adminSetRule(i, { target: e.target.value }),
+        onOperator: (e) => this.adminSetRule(i, { operator: e.target.value }),
+        onValue: (e) => this.adminSetRule(i, { value: e.target.value }),
+        remove: () => this.setState(s => ({ adminDraft: { ...s.adminDraft, rules: s.adminDraft.rules.filter((_, j) => j !== i) } }))
+      })),
+      adminRuleCategoryOptions: ['ALL', ...CAT],
+      adminQuestionIdOptions: master.questions.filter(q => q.active).map(q => ({ id: q.id, label: `${q.id} ${q.text.slice(0, 22)}` })),
+      adminAddRule: () => this.setState(s => ({ adminDraft: { ...s.adminDraft, rules: [...(s.adminDraft.rules || []), { ruleType: 'CATEGORY_SCORE', target: '接客', operator: '>=', value: 90 }] } })),
+      adminQuestionChanged: !!questionChanged,
+      adminWarnAck: !!this.state.adminWarnAck,
+      adminToggleWarnAck: () => this.setState(s => ({ adminWarnAck: !s.adminWarnAck })),
+      adminSaveDisabled: !!questionChanged && !this.state.adminWarnAck,
+      adminSaveStyle: `background:${(!!questionChanged && !this.state.adminWarnAck) ? '#cfe3d6' : '#2e7d50'};border:none;color:#fff;font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;padding:10px 22px;cursor:${(!!questionChanged && !this.state.adminWarnAck) ? 'not-allowed' : 'pointer'};border-radius:999px`,
+      adminFieldStyle: 'padding:8px 10px;border:1px solid #cfe3d6;border-radius:10px;font-size:14px;min-height:40px;background:#fff;color:#1f3d2c;font-family:\'Inter\',sans-serif;width:100%;box-sizing:border-box',
+      adminGridStyle: isNarrow ? 'display:grid;grid-template-columns:1fr;gap:12px' : 'display:grid;grid-template-columns:1fr 1fr;gap:12px 16px',
+      adminCloseEdit: () => this.setState({ adminEditOpen: false, adminDraft: null, adminEditType: null }),
+      adminSave: async () => {
+        if (!this.api || !draft || (questionChanged && !this.state.adminWarnAck)) return;
+        const uid = this.state.currentUser && this.state.currentUser.userId;
+        try {
+          if (type === 'staff') {
+            if (!draft.name || !draft.storeId) return;
+            if (draft.isNew) {
+              if (!String(draft.id || '').trim()) { this.adminSet({ idError: 'スタッフIDを入力してください' }); return; }
+              try { await this.api.createStaff(draft, uid); }
+              catch (e) { if (String(e.message).includes('STAFF_ID_DUPLICATE')) { this.adminSet({ idError: 'このスタッフIDはすでに使用されています' }); return; } throw e; }
+            } else { await this.api.updateStaff(draft, uid); }
+          }
+          if (type === 'store') await this.api.saveStore(draft, uid);
+          if (type === 'shift') await this.api.saveShiftTemplate(draft, uid);
+          if (type === 'ability') await this.api.saveSpecialAbility(draft, uid);
+          if (type === 'question') await this.api.saveQuestion(draft, uid);
+          await this.loadMaster();
+          await this.loadAll();
+          this.setState({ adminEditOpen: false, adminDraft: null, adminEditType: null });
+        } catch (err) { console.error(err); }
+      }
+    };
+  }
+
+  adminSetRule(i, patch) { this.setState(s => ({ adminDraft: { ...s.adminDraft, rules: s.adminDraft.rules.map((r, j) => j === i ? { ...r, ...patch } : r) } })); }
+
+  renderVals() {
+    const staffList = this.STAFF.map((s, i) => {
+      const built = this.buildPerson(s);
+      built.onSelect = () => this.setState({ view: 'card', selected: i });
+      return built;
+    });
+    const isList = this.state.view === 'list';
+    const isCard = this.state.view === 'card';
+    const isInput = this.state.view === 'input';
+    const isResult = this.state.view === 'result';
+    const isEnvInput = this.state.view === 'envInput';
+    const isEnvResult = this.state.view === 'envResult';
+    const tabBase = 'font-family:\'Oswald\',sans-serif;font-weight:600;font-size:12px;padding:7px 14px;border:none;border-radius:999px;cursor:pointer;white-space:nowrap;transition:background .12s';
+    const tabStyle = (active) => `${tabBase};background:${active ? '#4fbf7a' : 'transparent'};color:${active ? '#0f2a1c' : '#d8efe1'}`;
+
+    // Staff-ability evaluation input
+    const activeQuestions = this.QUESTIONS.filter(q => q.active);
+    const answeredCount = activeQuestions.filter(q => this.state.answers[q.id] !== undefined).length;
+    const unansweredCount = activeQuestions.length - answeredCount;
+    const canSave = unansweredCount === 0;
+
+    const isNarrow = !!this.state.isNarrow;
+    const yesCount = activeQuestions.filter(q => this.state.answers[q.id] === 'yes').length;
+    const noCount = activeQuestions.filter(q => this.state.answers[q.id] === 'no').length;
+    const unknownCount = activeQuestions.filter(q => this.state.answers[q.id] === 'unknown').length;
+    const progressPct = activeQuestions.length ? Math.round(answeredCount / activeQuestions.length * 100) : 0;
+
+    const segBase = `flex:1;min-height:${isNarrow ? 48 : 34}px;border:none;font-family:'Oswald',sans-serif;font-weight:700;font-size:${isNarrow ? 13 : 12}px;cursor:pointer;letter-spacing:0.03em;transition:background .12s`;
+    const segStyle = (active, activeBg, activeFg, idleFg, idleBg) => `${segBase};background:${active ? activeBg : (idleBg || '#fff')};color:${active ? activeFg : idleFg}`;
+
+    const inputCategories = this.CATEGORIES.map((cat, ci) => {
+      const qs = this.activeQuestionsFor(cat.key);
+      const answeredInCat = qs.filter(q => this.state.answers[q.id] !== undefined).length;
+      const done = qs.length > 0 && answeredInCat === qs.length;
+      const started = answeredInCat > 0 && !done;
+      const statusIcon = done ? '✓' : started ? '●' : '○';
+      const statusColor = done ? '#2e7d50' : started ? '#4fbf7a' : '#a9cdb7';
+      const group = this.GROUPS.find(g => g.key === cat.group) || {};
+      const firstOfGroup = ci === 0 || this.CATEGORIES[ci - 1].group !== cat.group;
+      return {
+        key: cat.key, anchorId: 'cat-' + cat.key, label: cat.label, num: ci + 1, answeredCount: answeredInCat, total: qs.length,
+        groupLabel: group.label || '', showGroupHeader: firstOfGroup && !isNarrow,
+        hasQuestions: qs.length > 0, noQuestions: qs.length === 0,
+        done, statusIcon,
+        navStyle: `display:flex;align-items:center;gap:8px;padding:${isNarrow ? '8px 12px' : '9px 12px'};border-radius:12px;cursor:pointer;background:${done ? '#eafaf1' : '#fff'};border:1px solid ${done ? '#bfe6cf' : '#e6f3ea'};white-space:nowrap;${isNarrow ? 'flex-shrink:0' : ''}`,
+        navIconStyle: `font-size:13px;color:${statusColor};width:14px;text-align:center`,
+        navCountStyle: `font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;color:${done ? '#2e7d50' : '#5f9c7a'};margin-left:auto`,
+        onNav: () => this.scrollToCategory(cat.key),
+        headerBadgeStyle: `font-family:'Oswald',sans-serif;font-weight:700;font-size:12px;padding:3px 10px;border-radius:999px;background:${done ? '#2e7d50' : '#eafaf1'};color:${done ? '#fff' : '#2e7d50'}`,
+        headerBadgeLabel: done ? `✓ 完了 ${qs.length} / ${qs.length}` : `${answeredInCat} / ${qs.length} 回答済み`,
+        questions: qs.map((q, i) => {
+          const ans = this.state.answers[q.id];
+          const unanswered = ans === undefined;
+          const criteriaOpen = this.state.openCriteriaId === q.id;
+          return {
+            id: q.id, num: String(i + 1).padStart(2, '0'), text: q.text,
+            yesCriteria: q.yesCriteria || '', criteriaDetail: q.criteriaDetail || '',
+            hasDetail: !!(q.criteriaDetail && q.criteriaDetail.trim()),
+            criteriaOpen,
+            toggleCriteria: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.setState(s => ({ openCriteriaId: s.openCriteriaId === q.id ? null : q.id })); },
+            helpButtonStyle: `width:18px;height:18px;border-radius:50%;border:1px solid ${criteriaOpen ? '#2e7d50' : '#cfe3d6'};background:${criteriaOpen ? '#2e7d50' : '#fff'};color:${criteriaOpen ? '#fff' : '#7fb494'};font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer;padding:0;font-family:'Oswald',sans-serif`,
+            unanswered,
+            markerStyle: `display:inline-block;width:6px;height:6px;border-radius:50%;background:${unanswered ? '#e0b93a' : 'transparent'};flex-shrink:0`,
+            rowStyle: isNarrow
+              ? `display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:12px;background:${unanswered ? '#f8fdfa' : '#fff'};border:1px solid #e6f3ea`
+              : `display:grid;grid-template-columns:44px minmax(0,1fr) 300px;align-items:center;gap:10px;padding:5px 12px;border-radius:10px;background:${unanswered ? 'transparent' : '#f5fdf8'};border-bottom:1px solid #eef6f1`,
+            criteriaBoxStyle: isNarrow
+              ? 'background:#eafaf1;border:1px solid #bfe6cf;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px'
+              : 'grid-column:2 / -1;background:#eafaf1;border:1px solid #bfe6cf;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;margin:2px 0 4px',
+            setYes: () => this.setState(s => ({ answers: { ...s.answers, [q.id]: 'yes' } })),
+            setNo: () => this.setState(s => ({ answers: { ...s.answers, [q.id]: 'no' } })),
+            setUnknown: () => this.setState(s => ({ answers: { ...s.answers, [q.id]: 'unknown' } })),
+            yesButtonStyle: segStyle(ans === 'yes', '#4fbf7a', '#fff', '#2e7d50'),
+            noButtonStyle: segStyle(ans === 'no', '#e07a5f', '#fff', '#b5563d'),
+            unknownButtonStyle: segStyle(ans === 'unknown', '#8a9aa3', '#fff', '#9aa8b0', '#f4f6f7')
+          };
+        })
+      };
+    });
+
+    let resultVals = {};
+    if (isResult && this.state.lastResultStaffId) {
+      const staff = this.STAFF.find(s => s.id === this.state.lastResultStaffId);
+      const rec = this.latestRecord(staff.id);
+      resultVals = {
+        resultStaffName: staff.name, resultStaffStore: staff.store,
+        resultStaffInitial: staff.name.trim().charAt(0),
+        resultCategories: this.CATEGORIES.map(c => { const d = this.categoryDisplay(rec.scores[c.key], 34, 28, 15); return { label: c.label, rankLabel: d.label, scoreLabel: d.scoreLabel, plateStyle: d.plateStyle }; }),
+        resultOverall: this.categoryDisplay(rec.scores.overall, 72, 60, 36),
+        goToCardFromResult: () => { const idx = this.STAFF.findIndex(s => s.id === staff.id); this.setState({ view: 'card', selected: idx }); }
+      };
+    }
+
+    // Store environment check input
+    const envAnsweredCount = this.ENV_QUESTIONS.filter(q => this.state.envAnswers[q.id] !== undefined).length;
+    const envUnansweredCount = this.ENV_QUESTIONS.length - envAnsweredCount;
+    const envCanSave = envUnansweredCount === 0;
+    const envProgressPct = Math.round(envAnsweredCount / this.ENV_QUESTIONS.length * 100);
+    const envQuestions = this.ENV_QUESTIONS.map((q, i) => {
+      const ans = this.state.envAnswers[q.id];
+      const unanswered = ans === undefined;
+      return {
+        id: q.id, num: String(i + 1).padStart(2, '0'), text: q.text,
+        markerStyle: `display:inline-block;width:6px;height:6px;border-radius:50%;background:${unanswered ? '#e0b93a' : 'transparent'};flex-shrink:0`,
+        rowStyle: isNarrow
+          ? `display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:12px;background:${unanswered ? '#fffdf7' : '#fff'};border:1px solid #efe9d4`
+          : `display:grid;grid-template-columns:44px minmax(0,1fr) 330px;align-items:center;gap:10px;padding:5px 12px;border-radius:10px;background:${unanswered ? 'transparent' : '#fbfaf0'};border-bottom:1px solid #f1eddb`,
+        setAgree: () => this.setState(s => ({ envAnswers: { ...s.envAnswers, [q.id]: 'agree' } })),
+        setNeutral: () => this.setState(s => ({ envAnswers: { ...s.envAnswers, [q.id]: 'neutral' } })),
+        setDisagree: () => this.setState(s => ({ envAnswers: { ...s.envAnswers, [q.id]: 'disagree' } })),
+        agreeButtonStyle: segStyle(ans === 'agree', '#4fbf7a', '#fff', '#2e7d50'),
+        neutralButtonStyle: segStyle(ans === 'neutral', '#8a9aa3', '#fff', '#9aa8b0', '#f4f6f7'),
+        disagreeButtonStyle: segStyle(ans === 'disagree', '#e07a5f', '#fff', '#b5563d')
+      };
+    });
+
+    let envResultVals = {};
+    if (isEnvResult && this.state.lastEnvResult) {
+      const r = this.state.lastEnvResult;
+      const st = this.STAFF.find(s => s.id === this.state.envStaffId) || {};
+      envResultVals = { envResultAgree: r.agree, envResultNeutral: r.neutral, envResultDisagree: r.disagree, envResultStaffName: st.name || '', envResultStaffStore: st.store || '' };
+    }
+
+    return {
+      isList, isCard, isInput, isResult, isEnvInput, isEnvResult,
+      staffList, selected: staffList[this.state.selected] || staffList[0] || { profile: { shiftPatterns: [], availabilityItems: [] }, categories: [], abilities: [], history: [], env: {}, overall: {}, strength: {}, weak: {} },
+      isReady: !!this.state.ready,
+      goList: () => this.setState({ view: 'list' }),
+      goCard: () => this.setState({ view: 'card' }),
+      setListView: () => this.setState({ view: 'list' }),
+      goInput: () => this.setState({ view: 'input' }),
+      goEnvInput: () => this.setState({ view: 'envInput' }),
+      rosterTabStyle: tabStyle(isList), cardTabStyle: tabStyle(isCard), inputTabStyle: tabStyle(isInput), envTabStyle: tabStyle(isEnvInput || isEnvResult), adminNavStyle: tabStyle(this.state.view === 'admin'),
+      staffOptions: this.STAFF, evaluatorOptions: this.EVALUATORS,
+      inputStaffId: this.state.inputStaffId,
+      onChangeStaff: (e) => this.setState({ inputStaffId: e.target.value, answers: {} }),
+      evaluationDate: this.state.evaluationDate,
+      onChangeDate: (e) => this.setState({ evaluationDate: e.target.value }),
+      evaluator: this.state.evaluator,
+      onChangeEvaluator: (e) => this.setState({ evaluator: e.target.value }),
+      unansweredCount, totalQuestions: activeQuestions.length,
+      unansweredStyle: `font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;padding:8px 14px;border-radius:3px;background:${canSave ? '#e6f4ea' : '#ffe9e0'};color:${canSave ? '#1f9d55' : '#c0442a'}`,
+      profileEditOpen: this.state.profileEditOpen,
+      profileDraft: this.state.profileDraft || {},
+      profileDraftKey: this.state.profileDraft ? 'draft-' + this.state.profileDraft.id : 'draft-none',
+      profileShiftTab: this.state.profileShiftTab,
+      profileShiftTabs: this.SHIFT_KEYS.map(k => {
+        const on = this.state.profileShiftTab === k;
+        const days = this.state.profileDraft ? Object.values(this.state.profileDraft.shiftPatterns[k]).filter(d => d.enabled).length : 0;
+        return {
+          key: k, label: k + '週', count: `週${days}日`,
+          style: `flex:1;min-height:40px;border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;cursor:pointer;background:${on ? '#2e7d50' : 'transparent'};color:${on ? '#fff' : '#33604a'};display:flex;align-items:center;justify-content:center;gap:6px`,
+          countStyle: `font-size:11px;font-weight:600;opacity:${on ? 0.85 : 0.6}`,
+          select: () => this.setState({ profileShiftTab: k })
+        };
+      }),
+      profileShiftTabLabel: this.state.profileShiftTab + '週',
+      profileShiftDaysLabel: this.state.profileDraft ? `週${Object.values(this.state.profileDraft.shiftPatterns[this.state.profileShiftTab]).filter(d => d.enabled).length}日（ON曜日から自動算出）` : '',
+      profileShiftKey: 'shift-' + this.state.profileShiftTab + '-' + (this.state.profileDraft ? this.state.profileDraft.id : ''),
+      profileDayRows: this.DAY_KEYS.map(d => {
+        const tab = this.state.profileShiftTab;
+        const day = this.state.profileDraft ? this.state.profileDraft.shiftPatterns[tab][d.key] : { enabled: false, start: null, end: null };
+        const on = !!day.enabled;
+        const update = (patch) => this.setState(s => {
+          const sp = s.profileDraft.shiftPatterns; const week = sp[tab];
+          return { profileDraft: { ...s.profileDraft, shiftPatterns: { ...sp, [tab]: { ...week, [d.key]: { ...week[d.key], ...patch } } } } };
+        });
+        return {
+          key: d.key, label: d.label, enabled: on, disabled: !on,
+          rowKey: 'day-' + tab + '-' + d.key,
+          start: day.start || '09:00', end: day.end || '18:00',
+          rowStyle: `display:grid;grid-template-columns:32px 56px minmax(0,1fr);align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #e6f3ea;opacity:${on ? 1 : 0.6}`,
+          dayStyle: `font-weight:700;font-size:13px;color:${on ? '#1f3d2c' : '#8fb39e'}`,
+          toggleStyle: `min-height:30px;border-radius:999px;border:1px solid ${on ? '#2e7d50' : '#cfe3d6'};background:${on ? '#2e7d50' : '#fff'};color:${on ? '#fff' : '#7fb494'};font-family:'Oswald',sans-serif;font-weight:700;font-size:11px;cursor:pointer;padding:0 10px`,
+          toggleLabel: on ? 'ON' : 'OFF',
+          toggle: () => update(on ? { enabled: false } : { enabled: true, start: day.start || '09:00', end: day.end || '18:00' }),
+          onStart: (e) => update({ start: e.target.value }),
+          onEnd: (e) => update({ end: e.target.value }),
+          timeStyle: `padding:4px 8px;border:1px solid #cfe3d6;border-radius:8px;font-size:13px;min-height:30px;background:#fff;color:#1f3d2c;font-family:'Inter',sans-serif;width:100%;box-sizing:border-box`
+        };
+      }),
+      profileTemplateOptions: this.SHIFT_TEMPLATES.filter(t => t.active).map(t => {
+        const on = !!(this.state.profileDraft && (this.state.profileDraft.availableShiftTemplateIds || []).includes(t.id));
+        return {
+          id: t.id, name: this.templateDisplayName(t), time: t.startTime ? `${t.startTime}〜${t.endTime}` : '', check: on ? '☑' : '☐',
+          style: `display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px;border-radius:999px;border:1px solid ${on ? '#2e7d50' : '#cfe3d6'};background:${on ? '#eafaf1' : '#fff'};color:${on ? '#2e7d50' : '#33604a'};font-weight:700;font-size:13px;cursor:pointer`,
+          timeStyle: `font-size:11px;font-weight:600;color:${on ? '#2e7d50' : '#8fb39e'}`,
+          toggle: () => this.setState(s => {
+            const ids = s.profileDraft.availableShiftTemplateIds || [];
+            return { profileDraft: { ...s.profileDraft, availableShiftTemplateIds: ids.includes(t.id) ? ids.filter(x => x !== t.id) : [...ids, t.id] } };
+          })
+        };
+      }),
+      profileShiftGridStyle: isNarrow ? 'display:flex;flex-direction:column;gap:8px' : 'display:grid;grid-template-columns:1fr 1fr;gap:8px 18px',
+      profileAvailabilityFields: [
+        { key: 'saturdayAvailability', label: '土曜勤務' }, { key: 'sundayAvailability', label: '日曜勤務' },
+        { key: 'busySeasonAvailability', label: '繁忙期対応' }, { key: 'otherStoreSupport', label: '他店舗応援' }
+      ].map(f => ({
+        ...f,
+        options: this.AVAILABILITY.map(o => {
+          const on = !!(this.state.profileDraft && this.state.profileDraft[f.key] === o.value);
+          return {
+            label: o.label, style: `flex:1;min-height:38px;border:none;font-weight:700;font-size:14px;cursor:pointer;background:${on ? '#2e7d50' : '#fff'};color:${on ? '#fff' : '#33604a'}`,
+            select: () => this.setState(s => ({ profileDraft: { ...s.profileDraft, [f.key]: o.value } }))
+          };
+        })
+      })),
+      storeOptions: this.STORES, roleOptions: this.ROLES, employmentOptions: this.EMPLOYMENT_TYPES,
+      stopPropagation: (e) => e.stopPropagation(),
+      ...this.adminVals(isNarrow),
+      // ---- Manual special-ability grants (ADMIN only; enforced again in GAS) ----
+      currentUserIsAdmin: !!(this.state.currentUser && this.state.currentUser.role === 'ADMIN'),
+      currentUserName: this.state.currentUser ? this.state.currentUser.displayName : '',
+      abilityEditOpen: !!this.state.abilityEditOpen,
+      openAbilityEdit: () => {
+        const st = this.STAFF[this.state.selected]; if (!st) return;
+        const cur = (this.state.abilities || {})[st.id] || [];
+        this.setState({ abilityEditOpen: true, abilityDraft: { staffId: st.id, manualIds: cur.filter(a => a.isManual).map(a => a.id) } });
+      },
+      closeAbilityEdit: () => this.setState({ abilityEditOpen: false, abilityDraft: null }),
+      saveAbilityEdit: async () => {
+        if (!this.api || !this.state.abilityDraft) return;
+        try {
+          await this.api.setManualSpecialAbilities(this.state.abilityDraft.staffId, this.state.abilityDraft.manualIds, this.state.currentUser && this.state.currentUser.userId);
+          const abilities = await this.api.getAllStaffSpecialAbilities();
+          this.setState({ abilities, abilityEditOpen: false, abilityDraft: null });
+        } catch (err) { console.error(err); this.setState({ abilityEditOpen: false, abilityDraft: null }); }
+      },
+      abilityEditRows: (this.state.abilityMaster || []).map(ab => {
+        const draft = this.state.abilityDraft || { staffId: null, manualIds: [] };
+        const cur = ((this.state.abilities || {})[draft.staffId] || []).find(a => a.id === ab.id);
+        const isAuto = !!(cur && cur.isAuto);
+        const isManual = draft.manualIds.includes(ab.id);
+        const checked = isAuto || isManual;
+        return {
+          id: ab.id, name: ab.name, description: ab.description, icon: ab.icon || '★',
+          typeLabel: ab.type === 'TITLE' ? '称号' : '特殊能力',
+          autoOnly: isAuto && !isManual,
+          sourceTag: isAuto && isManual ? '自動取得＋手動' : isAuto ? '自動取得' : isManual ? '手動付与' : (ab.hasAutoRule ? '' : '手動専用'),
+          sourceTagStyle: `font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:${isAuto ? '#eafaf1' : isManual ? '#fdf6e0' : '#f1f3f5'};color:${isAuto ? '#2e7d50' : isManual ? '#9a7a1f' : '#7a8a93'}`,
+          check: checked ? '☑' : '☐',
+          rowStyle: `display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;border:1px solid ${checked ? '#bfe6cf' : '#e6f3ea'};background:${checked ? '#f5fdf8' : '#fff'};cursor:${isAuto && !isManual ? 'default' : 'pointer'};opacity:1`,
+          toggle: () => {
+            if (isAuto && !isManual) return; // AUTO-only cannot be removed here
+            this.setState(s => { const ids = s.abilityDraft.manualIds; return { abilityDraft: { ...s.abilityDraft, manualIds: ids.includes(ab.id) ? ids.filter(x => x !== ab.id) : [...ids, ab.id] } }; });
+          }
+        };
+      }),
+      openProfileEdit: () => { const st = this.STAFF[this.state.selected]; this.setState({ profileEditOpen: true, profileShiftTab: 'A', profileDraft: JSON.parse(JSON.stringify(this.profileFor(st.id))) }); },
+      closeProfileEdit: () => this.setState({ profileEditOpen: false, profileDraft: null }),
+      saveProfileEdit: async () => {
+        if (!this.api || !this.state.profileDraft) return;
+        await this.api.saveStaffProfile(this.state.profileDraft, this.state.currentUser && this.state.currentUser.userId);
+        const [profiles, staff] = await Promise.all([this.api.getAllStaffProfiles(), this.api.getStaff()]);
+        this.setState({ profiles, staff, profileEditOpen: false, profileDraft: null });
+      },
+      onDraftName: (e) => this.setState(s => ({ profileDraft: { ...s.profileDraft, name: e.target.value } })),
+      onDraftStore: (e) => { const id = e.target.value; const st = this.STORES.find(x => x.id === id) || {}; this.setState(s => ({ profileDraft: { ...s.profileDraft, storeId: id, store: st.name || '' } })); },
+      onDraftRole: (e) => this.setState(s => ({ profileDraft: { ...s.profileDraft, role: e.target.value } })),
+      onDraftEmployment: (e) => this.setState(s => ({ profileDraft: { ...s.profileDraft, employmentType: e.target.value } })),
+
+      profileFieldStyle: 'padding:8px 10px;border:1px solid #cfe3d6;border-radius:10px;font-size:14px;min-height:40px;background:#fff;color:#1f3d2c;font-family:\'Inter\',sans-serif;width:100%;box-sizing:border-box',
+      profileGridStyle: isNarrow ? 'display:grid;grid-template-columns:1fr;gap:12px' : 'display:grid;grid-template-columns:1fr 1fr;gap:12px 16px',
+      profileCardGridStyle: isNarrow ? 'display:flex;flex-direction:column;gap:10px' : 'display:flex;align-items:center;gap:22px;flex-wrap:wrap',
+      inputCategories, canSave, isNarrow, isWide: !isNarrow,
+      answeredCount, yesCount, noCount, unknownCount,
+      progressBarStyle: `height:100%;width:${progressPct}%;background:linear-gradient(90deg,#4fbf7a,#2e7d50);border-radius:999px;transition:width .2s`,
+      inputStaffStore: (this.STAFF.find(s => s.id === this.state.inputStaffId) || {}).store || '',
+      inputLayoutStyle: isNarrow ? 'display:flex;flex-direction:column;gap:12px' : 'display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;align-items:start',
+      listCardStyle: isNarrow
+        ? 'box-sizing:border-box;background:#fff;border-radius:18px;box-shadow:0 2px 10px rgba(46,125,80,0.08);display:grid;grid-template-columns:1fr 1fr;cursor:pointer;overflow:hidden'
+        : 'box-sizing:border-box;background:#fff;border-radius:18px;box-shadow:0 2px 10px rgba(46,125,80,0.08);display:grid;grid-template-columns:30% 20% 25% 25%;cursor:pointer;overflow:hidden;transition:box-shadow .15s',
+      listStaffCellStyle: isNarrow
+        ? 'grid-column:1 / -1;display:flex;align-items:center;gap:12px;padding:14px 14px 10px;border-bottom:1px solid #eef6f1;min-width:0;position:relative'
+        : 'display:flex;align-items:center;gap:12px;padding:16px;border-right:1px solid #eef6f1;min-width:0;position:relative',
+      listOverallCellStyle: isNarrow
+        ? 'grid-column:1 / -1;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px;border-bottom:1px solid #eef6f1;background:#f5fdf8'
+        : 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:12px;border-right:1px solid #eef6f1;background:#f5fdf8',
+      listStrengthCellStyle: isNarrow
+        ? 'display:flex;flex-direction:column;justify-content:center;gap:5px;padding:10px 14px;border-right:1px solid #eef6f1;min-width:0'
+        : 'display:flex;flex-direction:column;justify-content:center;gap:5px;padding:12px 16px;border-right:1px solid #eef6f1;min-width:0',
+      listWeakCellStyle: isNarrow
+        ? 'display:flex;flex-direction:column;justify-content:center;gap:5px;padding:10px 14px;min-width:0'
+        : 'display:flex;flex-direction:column;justify-content:center;gap:5px;padding:12px 16px;min-width:0',
+      cardHeaderGridStyle: isNarrow ? 'background:#fff;border-radius:20px;box-shadow:0 2px 10px rgba(46,125,80,0.08);display:flex;flex-direction:column;margin-bottom:14px;overflow:hidden' : 'background:#fff;border-radius:20px;box-shadow:0 2px 10px rgba(46,125,80,0.08);display:grid;grid-template-columns:300px 1fr;margin-bottom:14px;overflow:hidden',
+      cardStaffCellStyle: isNarrow ? 'display:flex;align-items:center;gap:14px;padding:16px;border-bottom:1px solid #e6f3ea' : 'display:flex;align-items:center;gap:14px;padding:18px;border-right:1px solid #e6f3ea',
+      cardBodyGridStyle: isNarrow ? 'display:flex;flex-direction:column;gap:14px;margin-bottom:14px' : 'display:grid;grid-template-columns:3fr 2fr;gap:14px;margin-bottom:14px;align-items:start',
+      cardCatGridStyle: isNarrow ? 'display:grid;grid-template-columns:1fr;gap:10px' : 'display:grid;grid-template-columns:1fr 1fr;gap:12px',
+      catNavStyle: isNarrow ? 'display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch' : 'display:flex;flex-direction:column;gap:6px;position:sticky;top:118px',
+      topBarStyle: isNarrow ? 'position:sticky;top:0;z-index:5;background:#fff;border-radius:16px;padding:10px 12px;box-shadow:0 2px 10px rgba(46,125,80,0.08);margin-bottom:12px' : 'position:sticky;top:0;z-index:5;background:#fff;border-radius:16px;padding:12px 16px;box-shadow:0 2px 10px rgba(46,125,80,0.08);margin-bottom:14px',
+      saveBarStyle: `position:sticky;bottom:0;z-index:5;background:#fff;border-radius:16px;padding:${isNarrow ? '10px 12px' : '12px 18px'};box-shadow:0 -2px 12px rgba(46,125,80,0.10);margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap`,
+      saveStatusStyle: `font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;color:${canSave ? '#2e7d50' : '#b58a1f'}`,
+      saveStatusLabel: canSave ? `全${activeQuestions.length}問 回答完了 ✓` : `未回答 ${unansweredCount}件`,
+      saveButtonStyle: `padding:${isNarrow ? '12px 20px' : '11px 26px'};border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;cursor:${canSave ? 'pointer' : 'not-allowed'};background:${canSave ? '#2e7d50' : '#cfe3d6'};color:#fff;white-space:nowrap;${isNarrow ? 'flex:1' : ''}`,
+      saveEvaluation: async () => {
+        if (!canSave || !this.api) return;
+        // Scores/ranks are computed and snapshotted by the data layer (GAS in production); the UI only sends raw answers.
+        await this.api.saveEvaluation({ staffId: this.state.inputStaffId, evaluationDate: this.state.evaluationDate, evaluatorUserId: this.state.evaluator, answers: this.state.answers });
+        const [records, abilities] = await Promise.all([this.api.getEvaluations(), this.api.getAllStaffSpecialAbilities()]);
+        this.setState(s => ({ records, abilities, view: 'result', lastResultStaffId: s.inputStaffId, answers: {} }));
+      },
+      ...resultVals,
+      envStaffId: this.state.envStaffId,
+      onChangeEnvStaff: (e) => this.setState({ envStaffId: e.target.value, envAnswers: {} }),
+      envDate: this.state.envDate,
+      onChangeEnvDate: (e) => this.setState({ envDate: e.target.value }),
+      envQuestions, envUnansweredCount, envCanSave,
+      envAnsweredCount, envTotal: this.ENV_QUESTIONS.length,
+      envStaffStore: (this.STAFF.find(s => s.id === this.state.envStaffId) || {}).store || '',
+      envProgressBarStyle: `height:100%;width:${envProgressPct}%;background:linear-gradient(90deg,#d9c86a,#b58a1f);border-radius:999px;transition:width .2s`,
+      envSaveStatusStyle: `font-family:'Oswald',sans-serif;font-weight:700;font-size:13px;color:${envCanSave ? '#2e7d50' : '#b58a1f'}`,
+      envSaveStatusLabel: envCanSave ? `全${this.ENV_QUESTIONS.length}問 回答完了 ✓` : `未回答 ${envUnansweredCount}件`,
+      envSaveButtonStyle: `padding:${isNarrow ? '12px 20px' : '11px 26px'};border:none;border-radius:999px;font-family:'Oswald',sans-serif;font-weight:700;font-size:14px;cursor:${envCanSave ? 'pointer' : 'not-allowed'};background:${envCanSave ? '#2e7d50' : '#cfe3d6'};color:#fff;white-space:nowrap;${isNarrow ? 'flex:1' : ''}`,
+      saveEnvCheck: async () => {
+        if (!envCanSave || !this.api) return;
+        const answers = this.state.envAnswers;
+        await this.api.saveWorkplaceCheck({ staffId: this.state.envStaffId, checkDate: this.state.envDate, answers, userId: this.state.currentUser && this.state.currentUser.userId });
+        const envRecords = await this.api.getWorkplaceChecks();
+        const vals = Object.values(answers);
+        this.setState({ envRecords, view: 'envResult', lastEnvResult: { agree: vals.filter(v => v === 'agree').length, neutral: vals.filter(v => v === 'neutral').length, disagree: vals.filter(v => v === 'disagree').length }, envAnswers: {} });
+      },
+      goListFromEnvResult: () => this.setState({ view: 'list' }),
+      ...envResultVals
+    };
+  }
+}
+</script>
+</body>
+</html>

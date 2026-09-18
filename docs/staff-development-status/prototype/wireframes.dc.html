@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Kalam:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#efece4;font-family:'Kalam',cursive}
+.dv-turn{padding:40px 44px 32px;border-bottom:1px solid rgba(0,0,0,.12);scroll-margin-top:16px}
+.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 20px}
+.dv-tid{font:600 10px ui-monospace,Menlo,monospace;padding:3px 7px;background:#1a1a1a;color:#fff;border-radius:4px;text-decoration:none}
+.dv-tname{font:700 16px/1.2 'Kalam',cursive;color:#1a1a1a}
+.dv-opts{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.dv-opt{flex:none;display:flex;flex-direction:column;gap:9px;scroll-margin-top:16px}
+.dv-oid{font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 7px;background:rgba(0,0,0,.08);color:#1a1a1a;border-radius:5px;text-decoration:none}
+.dv-olabel{display:flex;align-items:baseline;gap:8px;font:400 12px/1.3 'Kalam',cursive;color:rgba(0,0,0,.55)}
+.dv-card{max-width:100%;background:#fdfcf8;border:2px solid #222;border-radius:10px;box-shadow:3px 3px 0 rgba(0,0,0,.15);overflow:hidden;font-family:'Patrick Hand',cursive}
+.dv-opt:target .dv-oid{background:#c67139;color:#fff}
+.dv-next{margin:22px 0 0;font:12px/1.5 'Kalam',cursive;color:rgba(0,0,0,.55)}
+.sk-box{border:2px solid #222;border-radius:8px}
+.sk-badge{display:inline-flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #222;border-radius:50%}
+.sk-hand{border-style:solid}
+</style>
+</helmet>
+
+<section class="dv-turn" id="t1">
+<div class="dv-thd"><a class="dv-tid" href="#t1">1</a><span class="dv-tname">クリーニング店 ABC評価ツール — 画面構成の方向性4案</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="1a">
+<div class="dv-olabel"><a class="dv-oid" href="#1a">1a</a>パワプロ選手カード風</div>
+<div class="dv-card" style="width:340px;padding:18px">
+  <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px dashed #222;padding-bottom:8px;margin-bottom:12px">
+    <div><div style="font-size:11px;color:#666">2026年 上期</div><div style="font-size:20px;font-weight:700">田中 花子</div></div>
+    <div class="sk-badge" style="width:56px;height:56px;font-size:28px;background:#f4d9b0">A</div>
+  </div>
+  <div style="display:flex;justify-content:space-around;gap:10px;margin-bottom:14px">
+    <div style="text-align:center"><div class="sk-badge" style="width:40px;height:40px;font-size:18px;margin:0 auto 4px">B</div><div style="font-size:11px">勤務値</div></div>
+    <div style="text-align:center"><div class="sk-badge" style="width:40px;height:40px;font-size:18px;margin:0 auto 4px">A</div><div style="font-size:11px">スキル</div></div>
+    <div style="text-align:center"><div class="sk-badge" style="width:40px;height:40px;font-size:18px;margin:0 auto 4px">A</div><div style="font-size:11px">環境値</div></div>
+  </div>
+  <div class="sk-box" style="padding:10px;margin-bottom:10px">
+    <div style="font-size:12px;color:#666;margin-bottom:6px">スキル内訳</div>
+    <div style="display:grid;grid-template-columns:1fr auto;row-gap:6px;font-size:13px">
+      <span>清潔感</span><b>A</b><span>笑顔</span><b>A</b><span>ヒアリング</span><b>B</b>
+      <span>検品</span><b>A</b><span>提案</span><b>C</b><span>サイドワーク</span><b>B</b>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px">
+    <div class="sk-box" style="flex:1;padding:8px;font-size:11px"><div style="color:#666">得意</div>清潔感・検品</div>
+    <div class="sk-box" style="flex:1;padding:8px;font-size:11px"><div style="color:#666">苦手</div>提案</div>
+  </div>
+  <div class="sk-box" style="margin-top:10px;padding:8px;font-size:11px;color:#666">↗ 成長履歴（前回比 スキルB→A） / メモ欄...</div>
+</div>
+</div>
+
+<div class="dv-opt" id="1b">
+<div class="dv-olabel"><a class="dv-oid" href="#1b">1b</a>ダッシュボード型（本部が一望）</div>
+<div class="dv-card" style="width:400px;padding:18px">
+  <div style="display:flex;justify-content:space-between;margin-bottom:10px">
+    <b style="font-size:16px">田中 花子さんの評価</b>
+    <span style="font-size:11px;border:1px solid #222;border-radius:6px;padding:2px 8px">カード｜一覧 切替</span>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">
+    <div class="sk-box" style="padding:10px;text-align:center"><div style="font-size:11px;color:#666">勤務値</div><div style="font-size:24px;font-weight:700">B</div></div>
+    <div class="sk-box" style="padding:10px;text-align:center;background:#f4d9b0"><div style="font-size:11px;color:#666">総合評価</div><div style="font-size:24px;font-weight:700">A</div></div>
+    <div class="sk-box" style="padding:10px;text-align:center"><div style="font-size:11px;color:#666">環境値</div><div style="font-size:24px;font-weight:700">A</div></div>
+  </div>
+  <div class="sk-box" style="padding:10px;margin-bottom:10px">
+    <div style="font-size:12px;color:#666;margin-bottom:6px">スキル（売上直結項目）</div>
+    <div style="display:flex;flex-direction:column;gap:5px;font-size:13px">
+      <div style="display:flex;justify-content:space-between"><span>清潔感</span><span>[■■■■ A]</span></div>
+      <div style="display:flex;justify-content:space-between"><span>笑顔</span><span>[■■■■ A]</span></div>
+      <div style="display:flex;justify-content:space-between"><span>ヒアリング</span><span>[■■■  B]</span></div>
+      <div style="display:flex;justify-content:space-between"><span>検品</span><span>[■■■■ A]</span></div>
+      <div style="display:flex;justify-content:space-between"><span>提案</span><span>[■　　 C]</span></div>
+      <div style="display:flex;justify-content:space-between"><span>サイドワーク</span><span>[■■■  B]</span></div>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px">
+    <div class="sk-box" style="flex:1;padding:8px;font-size:11px">📈 成長履歴グラフ枠</div>
+    <div class="sk-box" style="flex:1;padding:8px;font-size:11px">📝 コメント欄</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="1c">
+<div class="dv-olabel"><a class="dv-oid" href="#1c">1c</a>一覧比較テーブル型</div>
+<div class="dv-card" style="width:440px;padding:16px">
+  <div style="font-size:15px;font-weight:700;margin-bottom:8px">スタッフ一覧（シフトから自動取得）</div>
+  <table style="width:100%;border-collapse:collapse;font-size:12px">
+    <tr style="border-bottom:2px solid #222"><th style="text-align:left;padding:4px">氏名</th><th>勤務値</th><th>スキル</th><th>環境値</th><th>総合</th></tr>
+    <tr style="border-bottom:1px dashed #999"><td style="padding:4px">田中 花子</td><td>B</td><td>A</td><td>A</td><td><b>A</b></td></tr>
+    <tr style="border-bottom:1px dashed #999"><td style="padding:4px">佐藤 健</td><td>A</td><td>B</td><td>C</td><td><b>B</b></td></tr>
+    <tr style="border-bottom:1px dashed #999"><td style="padding:4px">鈴木 美咲</td><td>C</td><td>C</td><td>B</td><td><b>C</b></td></tr>
+  </table>
+  <div class="sk-box" style="margin-top:10px;padding:10px;font-size:11px">
+    ▼行タップで展開 — 田中 花子<br>
+    清潔感A / 笑顔A / ヒアリングB / 検品A / 提案C / サイドワークB<br>
+    得意:清潔感・検品　苦手:提案　成長履歴グラフ　コメント欄
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="1d">
+<div class="dv-olabel"><a class="dv-oid" href="#1d">1d</a>タブ切替・詳細ドリルダウン型</div>
+<div class="dv-card" style="width:360px;padding:16px">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+    <b style="font-size:16px">田中 花子</b>
+    <div class="sk-badge" style="width:34px;height:34px;font-size:16px;background:#f4d9b0">A</div>
+  </div>
+  <div style="display:flex;gap:6px;margin-bottom:10px">
+    <div class="sk-box" style="padding:6px 10px;font-size:12px;background:#e6e0d2">スキル ▾</div>
+    <div class="sk-box" style="padding:6px 10px;font-size:12px">勤務値</div>
+    <div class="sk-box" style="padding:6px 10px;font-size:12px">環境値</div>
+  </div>
+  <div class="sk-box" style="padding:10px;margin-bottom:10px">
+    <div style="font-size:12px;color:#666;margin-bottom:6px">スキル タブの中身</div>
+    <div style="display:flex;flex-direction:column;gap:6px;font-size:13px">
+      <div>清潔感 —— A</div><div>笑顔 —— A</div><div>ヒアリング —— B</div>
+      <div>検品 —— A</div><div>提案 —— C</div><div>サイドワーク —— B</div>
+    </div>
+  </div>
+  <div class="sk-box" style="padding:8px;font-size:11px;color:#666;margin-bottom:6px">〜〜〜 成長履歴（折れ線イメージ）〜〜〜</div>
+  <div class="sk-box" style="padding:8px;font-size:11px">✎ コメント・メモ欄</div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">次に試せること: 「<a class="dv-oid" href="#1a">1a</a>のカードを一覧の展開行に使いたい」・「<a class="dv-oid" href="#1c">1c</a>に総合評価バッジを大きく」・「他店舗比較の画面も見たい」</p>
+</section>
+
+</x-dc>
+</body>
+</html>

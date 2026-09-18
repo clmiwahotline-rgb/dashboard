@@ -38,9 +38,10 @@ window.AppSidebar = ({ active = "dashboard" }) => {
       { id: "notice",    label: "お知らせ",         icon: Ico.bell, href: encodeURIComponent("お知らせ.html") },
       { id: "news",      label: "業界ニュース",     icon: Ico.news, href: encodeURIComponent("業界ニュース.html") },
       { id: "faq",       label: "FAQ管理",          icon: Ico.faq, href: encodeURIComponent("FAQ管理.html") },
+      { id: "staffdev",  label: "スタッフ育成状況", icon: Ico.sparkle, href: encodeURIComponent("スタッフ育成状況.html"), adminOnly: true },
     ]},
     { group: "設定", items: [
-      { id: "account",   label: "アカウント", icon: Ico.cog },
+      { id: "account",   label: "アカウント", icon: Ico.cog, adminOnly: true },
     ]},
   ];
 
@@ -52,12 +53,11 @@ window.AppSidebar = ({ active = "dashboard" }) => {
   const authUser = (window.MiwaAuth && window.MiwaAuth.user && window.MiwaAuth.user()) || null;
   const isAdmin = !!(window.MiwaAuth && window.MiwaAuth.isAdmin && window.MiwaAuth.isAdmin());
 
-  // 「設定」グループ：アカウント管理は管理者のみ表示／リンク
+  // adminOnly の項目（アカウント管理・スタッフ育成状況）は管理者以外には存在ごと見せない
   const visibleItems = items
     .map((g) => {
-      if (g.group !== "設定") return g;
       const gi = g.items
-        .filter((it) => it.id !== "account" || isAdmin)
+        .filter((it) => !it.adminOnly || isAdmin)
         .map((it) => it.id === "account"
           ? { ...it, label: "アカウント管理", href: encodeURIComponent("アカウント管理.html") }
           : it);
