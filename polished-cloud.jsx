@@ -10,6 +10,10 @@
 //   消す : await cloudDelete('フィードバック', id)      → { ok }
 //   全置換: await cloudReplaceAll('フィードバック', rows)→ { ok, count }
 //
+// 認証（Phase 0.5）: 全リクエストに MiwaAuth.session() のセッショントークンを付ける。
+// サーバーが auth_required を返したら MiwaAuth.requireRelogin() でサインイン画面を出す。
+// 読み取りも POST（action:'get'）。旧来の GET ?sheet= と JSONP は使わない。
+//
 // 未設定（CLOUD_API_URL=""）のときは各関数は安全に no-op を返し、
 // 各ページは従来どおり localStorage で動作する（壊れない）。
 // =====================================================================
@@ -20,35 +24,37 @@ const CLOUD_API_URL = "https://script.google.com/macros/s/AKfycbyvBTM4ZijS0hDjKB
 
 const cloudEnabled = () => !!CLOUD_API_URL;
 
-// ─── 読み取り（fetch → 失敗時 JSONP フォールバック） ───────────────
-function _cloudJsonp(url) {
-  return new Promise((resolve) => {
-    const cb = "__cloudCb_" + Math.random().toString(36).slice(2);
-    const sep = url.includes("?") ? "&" : "?";
-    const s = document.createElement("script");
-    const timer = setTimeout(() => { cleanup(); resolve(null); }, 15000);
-    function cleanup() { try { delete window[cb]; } catch {} s.remove(); clearTimeout(timer); }
-    window[cb] = (data) => { cleanup(); resolve(data); };
-    s.onerror = () => { cleanup(); resolve(null); };
-    s.src = url + sep + "callback=" + cb;
-    document.body.appendChild(s);
-  });
+// ─── セッション（polished-auth.js が先に読み込まれている前提） ─────────
+function _cloudSession() {
+  try { return (window.MiwaAuth && window.MiwaAuth.session && window.MiwaAuth.session()) || ""; } catch (_) { return ""; }
+}
+function _cloudAuthFailed(data) {
+  if (data && data.code === "auth_required") {
+    try { if (window.MiwaAuth && window.MiwaAuth.requireRelogin) window.MiwaAuth.requireRelogin(data.message); } catch (_) {}
+    return true;
+  }
+  return false;
 }
 
+// ─── 読み取り（POST action:'get'） ───────────────────────────────────
 async function cloudGet(sheet) {
   if (!CLOUD_API_URL) return null;
-  const base = CLOUD_API_URL + (CLOUD_API_URL.includes("?") ? "&" : "?")
-    + "sheet=" + encodeURIComponent(sheet) + "&t=" + Date.now();
   let data = null;
   try {
-    const res = await fetch(base, { redirect: "follow" });
+    const res = await fetch(CLOUD_API_URL, {
+      method: "POST",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "get", sheet, session: _cloudSession() }),
+    });
     if (!res.ok) throw new Error("HTTP " + res.status);
     data = await res.json();
-  } catch (_) {
-    data = await _cloudJsonp(base);   // CORS等で失敗したら JSONP
+  } catch (e) {
+    console.warn("cloudGet failed:", e);
+    return null;
   }
   if (!data) return null;
-  if (data.error) { console.warn("cloudGet error:", data.message); return null; }
+  if (data.error) { _cloudAuthFailed(data); console.warn("cloudGet error:", data.message); return null; }
   return Array.isArray(data) ? data : (data.rows || []);
 }
 
@@ -60,10 +66,10 @@ async function cloudPost(payload) {
       method: "POST",
       redirect: "follow",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(Object.assign({}, payload, { session: _cloudSession() })),
     });
     const data = await res.json();
-    if (data && data.error) { console.warn("cloudPost error:", data.message); return { ok: false, message: data.message }; }
+    if (data && data.error) { _cloudAuthFailed(data); console.warn("cloudPost error:", data.message); return { ok: false, code: data.code, message: data.message }; }
     return data || { ok: true };
   } catch (e) {
     console.warn("cloudPost failed:", e);

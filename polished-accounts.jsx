@@ -1,5 +1,5 @@
 // アカウント管理 — 管理者がログイン許可アカウントを追加 / 編集 / 削除
-// GAS の listUsers / addUser / updateUser / removeUser を使用（管理者トークン必須）
+// GAS の listUsers / addUser / updateUser / removeUser を使用（管理者のセッション必須。権限はGAS側で判定）
 const AccountsPage = () => {
   const auth = (window.MiwaAuth && window.MiwaAuth.user()) || null;
   const isAdmin = !!(window.MiwaAuth && window.MiwaAuth.isAdmin && window.MiwaAuth.isAdmin());
@@ -13,12 +13,13 @@ const AccountsPage = () => {
   const [toast, setToast] = React.useState("");
 
   const post = async (action, extra) => {
-    const body = Object.assign({ action, idToken: window.MiwaAuth.idToken() }, extra || {});
+    const body = Object.assign({ action, session: window.MiwaAuth.session ? window.MiwaAuth.session() : "" }, extra || {});
     const res = await fetch(GAS, {
       method: "POST", redirect: "follow",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(body),
     }).then((r) => r.json()).catch((e) => ({ ok: false, message: String(e) }));
+    if (res && res.code === "auth_required" && window.MiwaAuth.requireRelogin) window.MiwaAuth.requireRelogin(res.message);
     return res;
   };
 

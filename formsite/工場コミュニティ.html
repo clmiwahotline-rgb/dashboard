@@ -404,21 +404,38 @@
       return await res.json();
     }catch(_){ return await jsonp(url); }
   }
-  async function cloudGet(sheet){
-    const base = CLOUD_API_URL + "?sheet=" + encodeURIComponent(sheet) + "&t=" + Date.now();
-    const data = await getJson(base);
-    if(!data || data.error) return null;
-    return Array.isArray(data) ? data : (data.rows || []);
-  }
+  // ── 匿名API（Phase 0.5）──────────────────────────────────────────
+  //  ・読み書きは共有APIの匿名専用 action（anonGet / anonAdd / anonDelete / anonUpload）
+  //  ・投稿時に受け取る「削除キー」をこの端末に保存し、自分の投稿だけ削除できる
+  const DELKEY_LS = "miwa.anon.delkeys.v1";
+  const loadDelKeys = ()=>{ try{ return JSON.parse(localStorage.getItem(DELKEY_LS)||"{}")||{}; }catch(e){ return {}; } };
+  const saveDelKey = (id,key)=>{ try{ const m=loadDelKeys(); m[id]=key; localStorage.setItem(DELKEY_LS, JSON.stringify(m)); }catch(e){} };
+  const dropDelKey = (id)=>{ try{ const m=loadDelKeys(); delete m[id]; localStorage.setItem(DELKEY_LS, JSON.stringify(m)); }catch(e){} };
   async function cloudPost(payload){
     try{
       const res = await fetch(CLOUD_API_URL, { method:"POST", redirect:"follow", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body:JSON.stringify(payload) });
       return await res.json();
     }catch(e){ return { ok:false, message:String(e) }; }
   }
-  const cloudAdd    = (sheet,row)=> cloudPost({ sheet, action:"add", row });
-  const cloudDelete = (sheet,id)=>  cloudPost({ sheet, action:"delete", id });
-  const cloudUpload = (name,type,data)=> cloudPost({ sheet:"_files", action:"uploadFile", name, type, data });
+  async function cloudGet(sheet){
+    const data = await cloudPost({ action:"anonGet", sheet });
+    if(!data || data.error || data.ok===false) return null;
+    return Array.isArray(data) ? data : (data.rows || []);
+  }
+  async function anonAdd(sheet,row){
+    const r = await cloudPost({ action:"anonAdd", sheet, row });
+    if(r && r.ok && r.delKey) saveDelKey(r.id || row.id, r.delKey);
+    return r;
+  }
+  async function anonDelete(sheet,id){
+    const r = await cloudPost({ action:"anonDelete", sheet, id, delKey: loadDelKeys()[id] || "" });
+    if(r && r.ok) dropDelKey(id);
+    else if(r && r.code==="forbidden"){ try{ alert("この端末から投稿したものだけ削除できます。"); }catch(e){} }
+    return r;
+  }
+  const cloudAdd    = (sheet,row)=> anonAdd(sheet, row);
+  const cloudDelete = (sheet,id)=>  anonDelete(sheet, id);
+  const cloudUpload = (name,type,data)=> cloudPost({ action:"anonUpload", name, type, data });
 
   // ── 写真（共有版：Google Drive へ実アップロード）──
   const PHOTO_DEMO = false;

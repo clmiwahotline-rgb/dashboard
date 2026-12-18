@@ -24,9 +24,13 @@
  *   ※ コードを直したら毎回「デプロイを管理 → 編集（鉛筆）→ 新バージョン → デプロイ」。
  *
  * ───────────────────────────────────────────────────────────────────
- * ■ 読み取り（GET）
- *   GET  ?sheet=フィードバック            → [ {id, ...}, ... ] を返す
- *   GET  ?sheet=フィードバック&callback=cb → JSONP（cb({...})）
+ * ■ 認証（Phase 0.5〜）
+ *   verifyLogin で Google idToken を検証し、30日有効のセッショントークンを発行。
+ *   以後の全リクエストに "session": "<トークン>" を付ける。詳細は「認証・アクセス制御」。
+ *
+ * ■ 読み取り（POST）
+ *   { "sheet":"フィードバック", "action":"get", "session":"..." } → [ {id, ...}, ... ]
+ *   （GET ?sheet= は AUTH_MODE=monitor の間だけ互換のため残す。enforce で廃止）
  *
  * ■ 書き込み（POST, body は JSON 文字列 / Content-Type: text/plain）
  *   { "sheet":"フィードバック", "action":"add",        "row": {...} }
@@ -39,22 +43,185 @@
 
 var SPREADSHEET_ID = '';   // ←（任意）対象スプレッドシートID。空ならScript紐付け先を使う。
 
+// ═══════════════════════════════════════════════════════════════════
+//  認証・アクセス制御（Phase 0.5）
+//  ───────────────────────────────────────────────────────────────────
+//  スクリプトプロパティ（プロジェクトの設定 → スクリプト プロパティ）:
+//    AUTH_MODE            monitor（初期値）/ enforce
+//                         monitor = 無認証でも従来どおり処理し「_認証ログ」に記録
+//                         enforce = 無認証の読み書きを拒否
+//    GOOGLE_CLIENT_ID     auth-config.js の CLIENT_ID と同じ値（idToken の aud 照合）
+//    ADMIN_EMAILS         ロックアウト防止用の管理者メール（カンマ区切り）
+//    REPLACEALL_ADMIN_ONLY  true にすると enforce 時の replaceAll を管理者のみに限定（初期値 false）
+//  コードにメールアドレスや鍵を書かないこと。
+// ═══════════════════════════════════════════════════════════════════
+var SESSION_SHEET  = '_セッション';
+var AUTHLOG_SHEET  = '_認証ログ';
+var SESSION_DAYS   = 30;
+
+// ログイン済みユーザーが汎用 get/add/update/delete/replaceAll で扱えるシート
+var ALLOWED_SHEETS = [
+  '共有事項', 'クレーム', 'フィードバック', 'フィードバックコメント',
+  '車両', '給油', '整備', '請求書',
+  'カルテ', 'カルテ商品', 'カルテ了解事項',
+  'シフトデータ', 'シフト変更メモ', 'シフト編集履歴',
+  '工場報告', 'ありがとうコメント', 'ありがとうリアクション',
+  '売上_マミー安行', '売上取込履歴', '料金設定', '料金設定_青', 'FAQ資料',
+  '工場コミュニティ投稿', '工場コミュニティ承認', '工場コミュニティコメント',
+];
+// どのモードでも汎用APIからは絶対に触らせないシート（専用 action のみ）
+var PROTECTED_SHEETS = ['ユーザー', SESSION_SHEET, AUTHLOG_SHEET, '_削除ログ', 'FAQログ', 'FAQ設定'];
+// ログイン不要ページ（formsite）が匿名で読み書きできるシート
+var ANON_SHEETS = ['ありがとうコメント', 'ありがとうリアクション',
+                   '工場コミュニティ投稿', '工場コミュニティ承認', '工場コミュニティコメント'];
+var ANON_ROW_MAX_CHARS   = 4000;              // 匿名投稿1件の上限（JSON文字数）
+var ANON_WRITES_PER_MIN  = 30;                // 匿名書き込みの全体上限（1分あたり）
+var UPLOAD_MAX_BYTES     = 10 * 1024 * 1024;  // 添付の上限
+var ANON_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
+var UPLOAD_MIME_OK = /^(image\/(jpeg|png|gif|webp|heic|heif)|application\/pdf)$/i;
+var DELKEY_COL = '_delKey';                   // 匿名投稿の削除キー（ハッシュ）列。読み出し時は除去
+
+function prop_(k, dflt) {
+  var v = PropertiesService.getScriptProperties().getProperty(k);
+  return (v === null || v === undefined || v === '') ? dflt : v;
+}
+function authMode_() { return String(prop_('AUTH_MODE', 'monitor')).toLowerCase() === 'enforce' ? 'enforce' : 'monitor'; }
+function adminEmails_() {
+  return String(prop_('ADMIN_EMAILS', '')).split(',')
+    .map(function (s) { return s.trim().toLowerCase(); }).filter(String);
+}
+
+function sha256_(s) {
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8);
+  return d.map(function (b) { var v = (b + 256) % 256; return (v < 16 ? '0' : '') + v.toString(16); }).join('');
+}
+function newToken_() { return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); }
+
+function deny_(code, message) { return { error: true, ok: false, code: code, message: message }; }
+
+// 「_認証ログ」へ1行（monitor 期間の確認用。失敗しても本処理は止めない）
+function authLog_(action, sheet, status, email) {
+  try {
+    var ss = book_();
+    var sh = ss.getSheetByName(AUTHLOG_SHEET);
+    if (!sh) { sh = ss.insertSheet(AUTHLOG_SHEET); sh.appendRow(['ts', 'mode', 'action', 'sheet', 'status', 'email']); }
+    if (sh.getLastRow() > 20000) sh.deleteRows(2, 5000);   // 肥大化防止（古い順に削除）
+    sh.appendRow([new Date().toISOString(), authMode_(), String(action || ''), String(sheet || ''), status, String(email || '')]);
+  } catch (e) {}
+}
+
+// ─── セッション ─────────────────────────────────────────────────────
+function sessionSheet_() {
+  var ss = book_();
+  var sh = ss.getSheetByName(SESSION_SHEET);
+  if (!sh) { sh = ss.insertSheet(SESSION_SHEET); sh.appendRow(['hash', 'email', 'expiresAt', 'createdAt']); }
+  return sh;
+}
+
+function createSession_(email) {
+  var token = newToken_();
+  var sh = sessionSheet_();
+  var now = Date.now();
+  // 期限切れ行の掃除
+  var values = sh.getDataRange().getValues();
+  for (var r = values.length - 1; r >= 1; r--) {
+    if (Number(values[r][2]) < now) sh.deleteRow(r + 1);
+  }
+  var exp = now + SESSION_DAYS * 24 * 3600 * 1000;
+  sh.appendRow([sha256_(token), String(email).toLowerCase(), exp, new Date(now).toISOString()]);
+  return { token: token, expiresAt: exp };
+}
+
+// セッショントークン → { email, role, name } / null
+// ユーザーの無効化・権限変更は最大5分で反映（キャッシュ）。ログアウトは即時。
+function resolveSession_(token) {
+  if (!token || typeof token !== 'string' || token.length < 40) return null;
+  var hash = sha256_(token);
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('s:' + hash);
+  if (hit === 'x') return null;
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  var values = sessionSheet_().getDataRange().getValues();
+  var found = null;
+  for (var i = 1; i < values.length; i++) {
+    if (values[i][0] === hash) { found = values[i]; break; }
+  }
+  var who = null;
+  if (found && Number(found[2]) > Date.now()) {
+    var u = findUser_(found[1]);
+    if (u && isActive_(u)) who = { email: String(found[1]), role: u.role === 'admin' ? 'admin' : 'staff', name: u.name || '' };
+  }
+  cache.put('s:' + hash, who ? JSON.stringify(who) : 'x', 300);
+  return who;
+}
+
+function revokeSession_(token) {
+  if (!token) return { ok: true };
+  var hash = sha256_(token);
+  var sh = sessionSheet_();
+  var values = sh.getDataRange().getValues();
+  for (var r = values.length - 1; r >= 1; r--) {
+    if (values[r][0] === hash) sh.deleteRow(r + 1);
+  }
+  CacheService.getScriptCache().remove('s:' + hash);
+  return { ok: true };
+}
+
+// 指定ユーザーの全セッションを削除（無効化・削除・権限変更時）
+function revokeUserSessions_(email) {
+  var lc = String(email || '').toLowerCase();
+  var sh = sessionSheet_();
+  var values = sh.getDataRange().getValues();
+  var cache = CacheService.getScriptCache();
+  for (var r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][1]).toLowerCase() === lc) { cache.remove('s:' + values[r][0]); sh.deleteRow(r + 1); }
+  }
+}
+
+// ─── 匿名書き込みの簡易レート制限 ──────────────────────────────────
+function anonRateOk_() {
+  var cache = CacheService.getScriptCache();
+  var key = 'anon:' + Math.floor(Date.now() / 60000);
+  var n = Number(cache.get(key) || 0) + 1;
+  cache.put(key, String(n), 120);
+  return n <= ANON_WRITES_PER_MIN;
+}
+
+function stripPrivateCols_(rows) {
+  return rows.map(function (r) { if (r && r.hasOwnProperty(DELKEY_COL)) delete r[DELKEY_COL]; return r; });
+}
+
+function checkSheetName_(name) {
+  if (!name) return deny_('bad_request', 'sheet が必要です');
+  if (PROTECTED_SHEETS.indexOf(name) >= 0 || String(name).charAt(0) === '_') {
+    return deny_('sheet_not_allowed', 'このシートは操作できません: ' + name);
+  }
+  return null;
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  GET：enforce では廃止。monitor の間だけ従来の ?sheet= 読み取りを残す
 // ─────────────────────────────────────────────────────────────────────
 function doGet(e) {
   var p = (e && e.parameter) || {};
   var out;
   try {
-    // クレーム・事故品フォームの取込（GETでも叩けるように）
-    if (p.action === 'importClaimForm') { return reply_(importClaimForm(), p.callback); }
-    if (p.action === 'importVehicleForm') { return reply_(importVehicleForm(), p.callback); }
-    if (p.action === 'importFeedbackForm') { return reply_(importFeedbackForm(), p.callback); }
     var sheetName = p.sheet || p.tab || '';
-    if (!sheetName) { out = { error: true, message: 'sheet パラメータが必要です' }; }
-    else { out = readSheet_(sheetName); }
+    if (authMode_() === 'enforce') {
+      authLog_('GET:' + (p.action || 'get'), sheetName, 'rejected', '');
+      return reply_(deny_('auth_required', 'この読み取り方法は廃止されました。ページを再読み込みしてサインインしてください。'), null);
+    }
+    // monitor：従来動作（ただし保護シートは不可、フォーム取込は POST のみ）
+    if (p.action) { out = deny_('bad_request', 'GET での action は廃止されました'); }
+    else {
+      var bad = checkSheetName_(sheetName);
+      if (bad) out = bad;
+      else { out = stripPrivateCols_(readSheet_(sheetName)); authLog_('GET', sheetName, 'none', ''); }
+    }
   } catch (err) {
     out = { error: true, message: String(err && err.message || err) };
   }
-  return reply_(out, p.callback);
+  return reply_(out, authMode_() === 'monitor' ? p.callback : null);
 }
 
 function doPost(e) {
@@ -65,31 +232,56 @@ function doPost(e) {
       body = JSON.parse(e.postData.contents);
     }
     var action = body.action;
+    var mode = authMode_();
 
-    // ─ Google Drive へのファイルアップロード（sheet 不要）─
-    if (action === 'uploadFile') {
-      out = uploadFile_(body.name, body.type, body.data);
-      return reply_(out, null);
+    // ─ 認証不要の action ─
+    if (action === 'verifyLogin') { return reply_(verifyLogin_(body.idToken), null); }
+    if (action === 'logout')      { return reply_(revokeSession_(body.session), null); }
+    // FAQ機能（logFaq / getFaqLog / fetchUrl / crawlSite）は FAQ知識ベース管理API.gs で処理（本番エディタと同じ）
+    if (action === 'anonGet' || action === 'anonAdd' || action === 'anonDelete' || action === 'anonUpload') {
+      return reply_(anonAction_(action, body), null);
     }
 
-    // ─ Google サインイン認証・ユーザー管理（sheet 不要）─
-    if (action === 'verifyLogin') { return reply_(verifyLogin_(body.idToken), null); }
-    if (action === 'listUsers')   { return reply_(listUsers_(body.idToken), null); }
-    if (action === 'addUser')     { return reply_(addUser_(body.idToken, body.user), null); }
-    if (action === 'updateUser')  { return reply_(updateUser_(body.idToken, body.email, body.patch), null); }
-    if (action === 'removeUser')  { return reply_(removeUser_(body.idToken, body.email), null); }
+    // ─ ユーザー管理（管理者のみ。セッション または 従来の idToken）─
+    if (action === 'listUsers' || action === 'addUser' || action === 'updateUser' || action === 'removeUser') {
+      var adm = requireAdmin_(body.session, body.idToken);
+      if (!adm.ok) return reply_(adm, null);
+      if (action === 'listUsers')  return reply_(listUsers_(), null);
+      if (action === 'addUser')    return reply_(addUser_(body.user), null);
+      if (action === 'updateUser') return reply_(updateUser_(body.email, body.patch || {}), null);
+      return reply_(removeUser_(body.email), null);
+    }
 
-    // ─ クレーム・事故品フォームの取込（sheet 不要）─
-    if (action === 'importClaimForm') { return reply_(importClaimForm(), null); }
-    if (action === 'importVehicleForm') { return reply_(importVehicleForm(), null); }
+    // ─ ここから先はログイン必須（monitor では無認証も記録して通す）─
+    var who = resolveSession_(body.session);
+    var sheetName = body.sheet || body.tab || '';
+    if (!who) {
+      authLog_(action, sheetName, body.session ? 'invalid' : 'none', '');
+      if (mode === 'enforce') return reply_(deny_('auth_required', 'サインインの有効期限が切れました。もう一度サインインしてください。'), null);
+    }
+    var isAdmin = !!(who && who.role === 'admin');
+
+    if (action === 'importClaimForm')    { return reply_(importClaimForm(), null); }
+    if (action === 'importVehicleForm')  { return reply_(importVehicleForm(), null); }
     if (action === 'importFeedbackForm') { return reply_(importFeedbackForm(), null); }
 
-    // ─ FAQログ（第3段階：全端末ログ共有）─
-    if (action === 'logFaq')    { return reply_(logFaq_(body.entry), null); }
-    if (action === 'getFaqLog') { return reply_(getFaqLog_(), null); }
+    if (action === 'uploadFile') {
+      return reply_(uploadFile_(body.name, body.type, body.data, UPLOAD_MAX_BYTES), null);
+    }
 
-    var sheetName = body.sheet || body.tab;
-    if (!sheetName) throw new Error('sheet が必要です');
+    var bad = checkSheetName_(sheetName);
+    if (bad) { authLog_(action, sheetName, 'blocked', who && who.email); return reply_(bad, null); }
+    if (ALLOWED_SHEETS.indexOf(sheetName) < 0) {
+      authLog_(action, sheetName, 'not_in_list', who && who.email);
+      if (mode === 'enforce') return reply_(deny_('sheet_not_allowed', '許可されていないシートです: ' + sheetName), null);
+    }
+
+    if (action === 'get') { return reply_(stripPrivateCols_(readSheet_(sheetName)), null); }
+
+    if (action === 'replaceAll' && mode === 'enforce' && !isAdmin &&
+        String(prop_('REPLACEALL_ADMIN_ONLY', 'false')).toLowerCase() === 'true') {
+      return reply_(deny_('forbidden', '一括置換は管理者のみ操作できます。'), null);
+    }
 
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -106,6 +298,57 @@ function doPost(e) {
     out = { error: true, message: String(err && err.message || err) };
   }
   return reply_(out, null);
+}
+
+// ─── ログイン不要ページ（formsite）用 ──────────────────────────────
+//  anonGet    : { sheet }                 → 行の配列（削除キー列は除去）
+//  anonAdd    : { sheet, row }            → { ok, id, delKey }（delKey は端末に保存）
+//  anonDelete : { sheet, id, delKey }     → 投稿時の delKey と一致した場合のみ削除
+//  anonUpload : { name, type, data }      → 画像/PDF のみ・サイズ上限あり
+function anonAction_(action, body) {
+  if (action === 'anonUpload') {
+    if (!anonRateOk_()) return deny_('rate_limited', '混み合っています。少し待ってから再度お試しください。');
+    return uploadFile_(body.name, body.type, body.data, ANON_UPLOAD_MAX_BYTES, true);
+  }
+  var sheet = String(body.sheet || '');
+  if (ANON_SHEETS.indexOf(sheet) < 0) return deny_('sheet_not_allowed', 'このシートは操作できません');
+  if (action === 'anonGet') return stripPrivateCols_(readSheet_(sheet));
+  if (!anonRateOk_()) return deny_('rate_limited', '混み合っています。少し待ってから再度お試しください。');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (action === 'anonAdd') {
+      var src = body.row || {};
+      var row = {};
+      Object.keys(src).forEach(function (k) {
+        if (!k || k.charAt(0) === '_' || k === DELKEY_COL) return;
+        var v = src[k];
+        row[k] = (v !== null && typeof v === 'object') ? v : (v == null ? '' : String(v));
+      });
+      if (JSON.stringify(row).length > ANON_ROW_MAX_CHARS) return deny_('too_large', '内容が長すぎます');
+      if (row.id && findRow_(getOrCreateSheet_(sheet), row.id)) delete row.id;   // 既存行の上書きを防ぐ
+      var delKey = newToken_();
+      row[DELKEY_COL] = sha256_(delKey);
+      var res = addRow_(sheet, row);
+      return { ok: true, id: res.id, ts: res.ts, delKey: delKey };
+    }
+    if (action === 'anonDelete') {
+      var sh = getOrCreateSheet_(sheet);
+      var info = findRow_(sh, body.id);
+      if (!info) return { ok: true, deleted: 0 };
+      var col = info.headers.indexOf(DELKEY_COL);
+      var stored = col >= 0 ? String(info.values[col] || '') : '';
+      if (!stored || !body.delKey || sha256_(body.delKey) !== stored) {
+        return deny_('forbidden', '自分の投稿のみ削除できます');
+      }
+      sh.deleteRow(info.rowIndex);
+      return { ok: true, deleted: 1 };
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  return deny_('bad_request', '未知の action');
 }
 
 // ─── 添付ファイルを Drive に保存（共有ボード用）─────────────────────
@@ -139,10 +382,16 @@ function getOrCreateFolder_(name) {
   if (it.hasNext()) return it.next();
   return DriveApp.createFolder(name);
 }
-function uploadFile_(name, type, dataBase64) {
+//   imagesOnly=true（ログイン不要ページ）は画像・PDFのみ受け付ける。
+//   ログイン済みは共有ボードで Excel 等も添付するため、種類は制限せずサイズのみ制限。
+function uploadFile_(name, type, dataBase64, maxBytes, imagesOnly) {
   if (!dataBase64) throw new Error('data が必要です');
+  if (imagesOnly && !UPLOAD_MIME_OK.test(String(type || ''))) return deny_('bad_type', '画像またはPDFのみアップロードできます');
+  type = type || 'application/octet-stream';
+  if (String(dataBase64).length * 0.75 > (maxBytes || UPLOAD_MAX_BYTES)) return deny_('too_large', 'ファイルが大きすぎます');
   var bytes = Utilities.base64Decode(dataBase64);
-  var blob = Utilities.newBlob(bytes, type || 'application/octet-stream', name || ('file_' + Date.now()));
+  var safeName = String(name || ('file_' + Date.now())).replace(/[\\\/:*?"<>|]/g, '_').slice(0, 120);
+  var blob = Utilities.newBlob(bytes, type, safeName);
   var folder = getOrCreateFolder_(DRIVE_FOLDER_NAME);
   var file = folder.createFile(blob);
   // リンクを知っている全員が閲覧可（サムネイル表示に必要）
@@ -530,11 +779,10 @@ function setupFeedbackFormTrigger() {
 //  Google サインイン認証 ＆ アカウント管理
 //  ・ユーザー一覧はシート「ユーザー」（列: email / name / role / active / addedAt）
 //  ・role: 'admin'（アカウント管理可）/ 'staff'（通常）
-//  ・初回アクセス時、下の ADMIN_SEED を自動登録する
+//  ・スクリプトプロパティ ADMIN_EMAILS の管理者は常に管理者扱い（ロックアウト防止）
+//    メールアドレスはコードに書かない
 // ═══════════════════════════════════════════════════════════════════
 var USER_SHEET = 'ユーザー';
-// 最初の管理者（ここは常に管理者として扱う＝ロックアウト防止）
-var ADMIN_SEED = ['admin@example.invalid', 'admin@example.invalid', 'admin@example.invalid'];
 
 // Google の id_token を検証し、payload(email,name,picture等)を返す。不正なら null。
 function verifyIdToken_(idToken) {
@@ -544,6 +792,10 @@ function verifyIdToken_(idToken) {
     if (res.getResponseCode() !== 200) return null;
     var p = JSON.parse(res.getContentText());
     if (!p || !p.email) return null;
+    // 発行先（aud）照合：このアプリ向けに発行されたトークンだけを受け付ける
+    var cid = prop_('GOOGLE_CLIENT_ID', '');
+    if (cid) { if (p.aud !== cid) return null; }
+    else if (authMode_() === 'enforce') return null;   // enforce では設定必須
     if (String(p.email_verified) !== 'true' && p.email_verified !== true) return null;
     // 期限切れチェック
     if (p.exp && (Number(p.exp) * 1000 < Date.now())) return null;
@@ -560,7 +812,7 @@ function userSheet_() {
   }
   // 先頭管理者を自動登録（無ければ）
   var existing = readSheet_(USER_SHEET).map(function (u) { return String(u.email || '').toLowerCase(); });
-  ADMIN_SEED.forEach(function (em) {
+  adminEmails_().forEach(function (em) {
     if (existing.indexOf(em.toLowerCase()) < 0) {
       sh.appendRow([em, '管理者', 'admin', true, new Date().toISOString()]);
     }
@@ -576,7 +828,7 @@ function findUser_(email) {
     if (String(rows[i].email || '').toLowerCase() === lc) return rows[i];
   }
   // シード管理者は常に許可
-  if (ADMIN_SEED.map(function (e) { return e.toLowerCase(); }).indexOf(lc) >= 0) {
+  if (adminEmails_().indexOf(lc) >= 0) {
     return { email: email, name: '管理者', role: 'admin', active: true };
   }
   return null;
@@ -592,35 +844,40 @@ function verifyLogin_(idToken) {
   var u = findUser_(payload.email);
   if (!u) return { ok: false, reason: 'not_allowed', email: payload.email, message: 'このアカウントは許可されていません。' };
   if (!isActive_(u)) return { ok: false, reason: 'disabled', email: payload.email, message: 'このアカウントは現在無効です。' };
+  var sess = createSession_(payload.email);
   return {
     ok: true,
     email: payload.email,
     name: u.name || payload.name || payload.email,
     picture: payload.picture || '',
-    role: u.role || 'staff',
+    role: u.role === 'admin' ? 'admin' : 'staff',
+    sessionToken: sess.token,
+    sessionExpiresAt: sess.expiresAt,
   };
 }
 
-// 管理者トークンを要求するヘルパ
-function requireAdmin_(idToken) {
-  var payload = verifyIdToken_(idToken);
-  if (!payload) return { ok: false, message: 'サインインが必要です。' };
-  var u = findUser_(payload.email);
-  if (!u || !isActive_(u)) return { ok: false, message: 'アクセス権がありません。' };
-  if (String(u.role) !== 'admin') return { ok: false, message: '管理者のみ操作できます。' };
-  return { ok: true, payload: payload };
+// 管理者を要求するヘルパ（セッション優先。移行期間は従来の idToken も可）
+function requireAdmin_(session, idToken) {
+  var email = null;
+  var who = resolveSession_(session);
+  if (who) email = who.email;
+  else {
+    var payload = verifyIdToken_(idToken);
+    if (payload) email = payload.email;
+  }
+  if (!email) return { ok: false, code: 'auth_required', message: 'サインインが必要です。' };
+  var u = findUser_(email);
+  if (!u || !isActive_(u)) return { ok: false, code: 'forbidden', message: 'アクセス権がありません。' };
+  if (String(u.role) !== 'admin') return { ok: false, code: 'forbidden', message: '管理者のみ操作できます。' };
+  return { ok: true, email: email };
 }
 
-function listUsers_(idToken) {
-  var chk = requireAdmin_(idToken);
-  if (!chk.ok) return chk;
+function listUsers_() {
   userSheet_();
   return { ok: true, users: readSheet_(USER_SHEET) };
 }
 
-function addUser_(idToken, user) {
-  var chk = requireAdmin_(idToken);
-  if (!chk.ok) return chk;
+function addUser_(user) {
   if (!user || !user.email) return { ok: false, message: 'メールアドレスが必要です。' };
   var sh = userSheet_();
   if (findUser_(user.email) && readSheet_(USER_SHEET).some(function (u) { return String(u.email).toLowerCase() === String(user.email).toLowerCase(); })) {
@@ -636,9 +893,7 @@ function addUser_(idToken, user) {
   return { ok: true };
 }
 
-function updateUser_(idToken, email, patch) {
-  var chk = requireAdmin_(idToken);
-  if (!chk.ok) return chk;
+function updateUser_(email, patch) {
   var sh = userSheet_();
   var values = sh.getDataRange().getValues();
   var head = values[0];
@@ -649,17 +904,17 @@ function updateUser_(idToken, email, patch) {
       if (patch.hasOwnProperty('name'))   sh.getRange(r + 1, col['name'] + 1).setValue(patch.name);
       if (patch.hasOwnProperty('role'))   sh.getRange(r + 1, col['role'] + 1).setValue(patch.role === 'admin' ? 'admin' : 'staff');
       if (patch.hasOwnProperty('active')) sh.getRange(r + 1, col['active'] + 1).setValue(!!patch.active);
+      // 無効化・権限変更は、その人の全端末のセッションを失効させる（次回から再サインイン）
+      if (patch.hasOwnProperty('active') || patch.hasOwnProperty('role')) revokeUserSessions_(email);
       return { ok: true };
     }
   }
   return { ok: false, message: '対象が見つかりません。' };
 }
 
-function removeUser_(idToken, email) {
-  var chk = requireAdmin_(idToken);
-  if (!chk.ok) return chk;
-  // シード管理者は削除不可（ロックアウト防止）
-  if (ADMIN_SEED.map(function (e) { return e.toLowerCase(); }).indexOf(String(email).toLowerCase()) >= 0) {
+function removeUser_(email) {
+  // ADMIN_EMAILS の管理者は削除不可（ロックアウト防止）
+  if (adminEmails_().indexOf(String(email).toLowerCase()) >= 0) {
     return { ok: false, message: 'この管理者は削除できません。' };
   }
   var sh = userSheet_();
@@ -668,7 +923,7 @@ function removeUser_(idToken, email) {
   var emailCol = head.indexOf('email');
   var lc = String(email).toLowerCase();
   for (var r = values.length - 1; r >= 1; r--) {
-    if (String(values[r][emailCol]).toLowerCase() === lc) { sh.deleteRow(r + 1); return { ok: true }; }
+    if (String(values[r][emailCol]).toLowerCase() === lc) { sh.deleteRow(r + 1); revokeUserSessions_(email); return { ok: true }; }
   }
   return { ok: false, message: '対象が見つかりません。' };
 }
@@ -677,7 +932,8 @@ function removeUser_(idToken, email) {
 //  FAQログ（第3段階：全端末ログ共有）
 //  スタッフFAQで質問のたびに logFaq_ でシート「FAQログ」へ追記。
 //  管理画面の「🔄 全端末から取得」は getFaqLog_ で新しい順に返す。
-//  認証なし：スタッフFAQは非ログインのため idToken 不要。
+//  logFaq は認証なし（スタッフFAQは非ログイン）。項目長と件数に上限あり。
+//  getFaqLog はログイン必須（enforce 時）。
 // ═══════════════════════════════════════════════════════════════════
 var FAQ_LOG_SHEET = 'FAQログ';
 
@@ -685,11 +941,11 @@ function logFaq_(entry) {
   if (!entry) return { error: true, message: 'entry が必要です' };
   var row = {
     ts:       String(entry.ts  || new Date().toISOString()),
-    q:        String(entry.q   || ''),
+    q:        String(entry.q   || '').slice(0, 500),
     a:        String(entry.a   || '').slice(0, 2000),
     answered: (entry.answered === true || entry.answered === 'true') ? 'true' : 'false',
-    store:    String(entry.store  || ''),
-    device:   String(entry.device || ''),
+    store:    String(entry.store  || '').slice(0, 50),
+    device:   String(entry.device || '').slice(0, 100),
   };
   try {
     return addRow_(FAQ_LOG_SHEET, row);
@@ -792,11 +1048,13 @@ function ensureHeaders_(sh, keys) {
 
 // ─── 値を「文字列のまま」保つため、書き込み範囲を text 書式に ──────────
 function asTextRow_(headers, obj) {
+  var CELL_LIMIT = 45000; // Spreadsheet セル上限50,000文字に余裕を持たせる
   return headers.map(function (h) {
     var v = obj[h];
     if (v === undefined || v === null) return '';
-    if (typeof v === 'object') return JSON.stringify(v);
-    return String(v);
+    var s = (typeof v === 'object') ? JSON.stringify(v) : String(v);
+    if (s.length > CELL_LIMIT) s = s.slice(0, CELL_LIMIT);
+    return s;
   });
 }
 

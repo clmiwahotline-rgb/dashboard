@@ -1,7 +1,8 @@
 // みわダッシュボード ─ ログインゲート（全ページ共通・最優先で読み込む）
 // =====================================================================
 //  ・Google サインイン（GIS）必須。許可された Google アカウントのみ入室可。
-//  ・「次回から省略」チェック → localStorage に保存（手動ログアウトまで無期限）。
+//  ・「次回から省略」チェック → localStorage に保存（サーバー側セッションの期限＝30日まで）。
+//  ・共有API への全リクエストに MiwaAuth.session() のトークンを付ける（polished-cloud.jsx）。
 //    未チェック → sessionStorage（ブラウザ/タブを閉じると次回再ログイン）。
 //  ・CLIENT_ID 未設定のときは「設定が必要です」案内を表示（締め出さない）。
 //  window.MiwaAuth.user() で現在ユーザー、.logout() でログアウト。
@@ -28,17 +29,42 @@
     try { localStorage.removeItem(SKEY); sessionStorage.removeItem(SKEY); } catch (e) {}
   }
 
+  // サーバー発行のセッショントークンを持たない旧形式・期限切れのセッションは無効として扱う
+  //（Phase 0.5 の切替後、各端末で1回だけ再サインインが必要）
+  function isUsable(sess) {
+    return !!(sess && sess.email && sess.sessionToken && (!sess.expiresAt || sess.expiresAt > Date.now()));
+  }
   var currentUser = readSession();
+  var reloginPending = false;   // 期限切れで再サインイン中（成功後にページを読み直す）
+  if (currentUser && !isUsable(currentUser)) { clearSession(); currentUser = null; }
 
   // ---- 公開 API ----
   window.MiwaAuth = {
     user: function () { return currentUser; },
+    // 画面表示の切替用。実際の権限はサーバー（GAS）側で判定する
     isAdmin: function () { return !!(currentUser && currentUser.role === "admin"); },
     idToken: function () { return currentUser && currentUser.idToken; },
+    session: function () { return (currentUser && currentUser.sessionToken) || ""; },
     logout: function () {
+      var tok = currentUser && currentUser.sessionToken;
       clearSession();
       try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
-      location.reload();
+      var done = function () { location.reload(); };
+      if (tok && CFG.GAS_URL) {
+        fetch(CFG.GAS_URL, {
+          method: "POST", redirect: "follow",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "logout", session: tok }),
+        }).then(done, done);
+        setTimeout(done, 3000);
+      } else { done(); }
+    },
+    // API が auth_required を返したとき（期限切れ・無効化）に呼ぶ。ログイン画面を出す
+    requireRelogin: function (message) {
+      if (document.getElementById("miwa-auth-gate")) return;
+      clearSession(); currentUser = null; reloginPending = true;
+      loadGisScript();
+      showLogin({ text: message || "サインインの有効期限が切れました。もう一度サインインしてください。", kind: "info" });
     },
   };
 
@@ -260,12 +286,20 @@
   function verifyAndEnter(idToken, remember, viaRedirect) {
     showVerifying();
     gasVerify(idToken).then(function (res) {
+      if (res && res.ok && !res.sessionToken) {
+        // 共有API が旧版のまま（セッション未対応）。入室させずに案内する
+        showLogin();
+        setMsg("サーバー側の更新が完了していません。管理者に連絡してください。", "err");
+        return;
+      }
       if (res && res.ok) {
         currentUser = {
           email: res.email, name: res.name, picture: res.picture || "",
           role: res.role || "staff", idToken: idToken, ts: Date.now(),
+          sessionToken: res.sessionToken, expiresAt: Number(res.sessionExpiresAt) || 0,
         };
         writeSession(currentUser, remember);
+        if (reloginPending) { location.reload(); return; }
         // リダイレクト戻りでスマホなら、ゲートを残したままモバイル版へ遷移
         if (viaRedirect && routeAfterLogin()) return;
         revealPage();
@@ -300,7 +334,7 @@
     if (!CFG.CLIENT_ID) { showSetupNeeded(); return; }
     // リダイレクト方式サインインから戻ってきた → トークンを処理
     if (consumeRedirectResult()) return;
-    // 既にセッションあり → そのまま入室（無期限・手動ログアウトまで）
+    // 既にセッションあり → そのまま入室（期限切れ・無効化はAPI応答で検知して再サインイン）
     if (currentUser && currentUser.email) {
       try { window.dispatchEvent(new CustomEvent("miwa-auth", { detail: currentUser })); } catch (e) {}
       return;

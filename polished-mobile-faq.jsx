@@ -8,7 +8,6 @@ const MFAQ_KB_GAS      = "https://script.google.com/macros/s/AKfycbzWq4dsfENPZuZ
 const MFAQ_DEFAULT_GAS = "https://script.google.com/macros/s/AKfycbwgjgqVJNFNnNwNyzc8DsskESrfvoSSTgpK6T2twFPTVyDrhnR2NhNy_CLiajfB1pC_OA/exec";
 const MFAQ_LS_KEY      = "miwa.faq.kb.v1";
 const MFAQ_CFG_KEY     = "miwa.faq.cloud.v1";
-const MFAQ_CFG_SHEET   = "FAQ設定";
 
 const mfaqLoadLocal = () => {
   try { const s = localStorage.getItem(MFAQ_LS_KEY); if (s) return JSON.parse(s); } catch (e) {}
@@ -33,17 +32,8 @@ const useMFaqData = () => {
   const [kbGasUrl, setKbGasUrl] = React.useState(mfaqGetKbGas);
   const [syncState, setSyncState] = React.useState("idle");
 
-  React.useEffect(() => {
-    if (!cloudOn) return;
-    (async () => {
-      const rows = await cloudGet(MFAQ_CFG_SHEET);
-      if (rows && rows.length && rows[0].gasUrl) {
-        const url = rows[0].gasUrl;
-        setKbGasUrl(url);
-        try { localStorage.setItem(MFAQ_CFG_KEY, JSON.stringify({ gasUrl: url, token: rows[0].token || "", enabled: true })); } catch (e) {}
-      }
-    })();
-  }, [cloudOn]);
+  // （旧：共有APIのシート「FAQ設定」から GAS URL・トークンを取得 → 廃止。
+  //   URL は MFAQ_KB_GAS（またはこの端末のクラウド設定）を使い、トークンは端末ごとに保存する）
 
   const syncFaq = React.useCallback(async (url) => {
     if (!url) return;

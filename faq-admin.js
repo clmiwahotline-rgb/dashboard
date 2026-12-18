@@ -19,8 +19,9 @@ const FAQ_CLOUD_KEY = 'miwa.faq.cloud.v1'; // { gasUrl, token, enabled }
 
 // ── クラウド設定の読み書き ──
 const DEFAULT_KB_GAS = 'https://script.google.com/macros/s/AKfycbwQMEFeVHd6NEpEGNo6K1CySZUrSH3OwI6-ESz4G78WIfjyH3sCCLwSeIaemPh6tbIq/exec';
-// 全端末で共通利用する書き込み用トークン（GASのスクリプトプロパティ AUTH_TOKEN と一致させる）。
-// これをコードに埋め込むことで、各端末でのクラウド設定が不要になる。
+// 書き込み用トークンはコードに埋め込まない（公開リポジトリのため）。
+// 各端末の「クラウド設定」で1回入力し、その端末の localStorage にだけ保存する。
+// GAS 側のスクリプトプロパティ AUTH_TOKEN と一致させること。
 const DEFAULT_KB_TOKEN = '';
 
 // クラウド初回同期完了フラグ（false の間は persistFaq からクラウド書き込みしない）
@@ -76,7 +77,7 @@ async function faqCloudReplaceAll(sheet, rows) {
     const res = await fetch(DEFAULT_KB_GAS, {
       method: 'POST', redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ sheet, action: 'replaceAll', rows, token: DEFAULT_KB_TOKEN })
+      body: JSON.stringify({ sheet, action: 'replaceAll', rows, token: loadCloudCfg().token || '' })
     });
     return await res.json();
   } catch(e) { return { ok: false, error: String(e) }; }
@@ -2399,24 +2400,8 @@ async function saveAiGasToken() {
     else localStorage.removeItem('miwa_faq_ai_url');
     localStorage.setItem('miwa_faq_ai_token', val);
   } catch(e) {}
-  // クラウドに保存（全端末共有）
-  let cloudOk = false;
-  try {
-    if (DEFAULT_KB_GAS) {
-      const res = await fetch(DEFAULT_KB_GAS, {
-        method: 'POST', redirect: 'follow',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          sheet: 'FAQ設定', action: 'replaceAll',
-          rows: [{ ai_gas_url: url, ai_gas_token: val, updatedAt: new Date().toISOString() }]
-        })
-      }).then(r => r.json());
-      cloudOk = !!(res && res.ok);
-    }
-  } catch(e) {}
-  alert(cloudOk
-    ? 'AI設定を全端末に共有しました。'
-    : (val ? 'AI設定を保存しました（スプレッドシート連携設定後に全端末共有）。' : 'トークンをクリアしました。'));
+  // AI設定はこの端末にだけ保存する（シートへの共有は廃止：トークンが誰でも読める状態になるため）
+  alert(val ? 'AI設定をこの端末に保存しました。' : 'トークンをクリアしました。');
 }
 async function initAiGasTokenUI() {
   const urlEl = document.getElementById('ai-gas-url');
@@ -2427,25 +2412,7 @@ async function initAiGasTokenUI() {
     if (urlEl && u) urlEl.value = u;
     if (tokEl && t) tokEl.value = t;
   } catch(e) {}
-  // クラウドから最新設定を取得して上書き
-  try {
-    if (DEFAULT_KB_GAS) {
-      const data = await fetch(DEFAULT_KB_GAS + '?sheet=FAQ設定&t=' + Date.now(),
-        { redirect: 'follow' }).then(r => r.json());
-      const rows = Array.isArray(data) ? data : (data && data.rows || []);
-      if (rows.length > 0) {
-        const s = rows[0];
-        if (s.ai_gas_url) {
-          try { localStorage.setItem('miwa_faq_ai_url', s.ai_gas_url); } catch(e) {}
-          if (urlEl) urlEl.value = s.ai_gas_url;
-        }
-        if (s.ai_gas_token) {
-          try { localStorage.setItem('miwa_faq_ai_token', s.ai_gas_token); } catch(e) {}
-          if (tokEl) tokEl.value = s.ai_gas_token;
-        }
-      }
-    }
-  } catch(e) {}
+  // （旧：シート「FAQ設定」から読み込み → 廃止。AI設定は端末ごとに保存）
 }
 
 // ═══════════════════════════════════════════════
