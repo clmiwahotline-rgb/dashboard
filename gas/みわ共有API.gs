@@ -266,7 +266,7 @@ function doPost(e) {
     if (action === 'importFeedbackForm') { return reply_(importFeedbackForm(), null); }
 
     if (action === 'uploadFile') {
-      return reply_(uploadFile_(body.name, body.type, body.data, UPLOAD_MAX_BYTES), null);
+      return reply_(uploadFile_(body.name, body.type, body.data, UPLOAD_MAX_BYTES, false, body.folder === 'invoice' ? 'invoice' : ''), null);
     }
 
     var bad = checkSheetName_(sheetName);
@@ -352,9 +352,35 @@ function anonAction_(action, body) {
 }
 
 // ─── 添付ファイルを Drive に保存（共有ボード用）─────────────────────
-//   body: { action:'uploadFile', name, type, data(base64) }
+//   body: { action:'uploadFile', name, type, data(base64), folder? }
 //   返り値: { ok:true, fileId, url }
+//   folder:'invoice' のときは請求書用の限定フォルダ（スクリプトプロパティ INVOICE_FOLDER_ID）に
+//   「制限付き」で保存する（フォルダを共有されたユーザーだけが閲覧可。リンク共有はしない）。
 var DRIVE_FOLDER_NAME = 'みわ共有ボード添付';
+
+// 請求書用の限定フォルダ（未設定なら null）
+function invoiceFolder_() {
+  var id = prop_('INVOICE_FOLDER_ID', '');
+  if (!id) return null;
+  try { return DriveApp.getFolderById(id); } catch (e) { return null; }
+}
+
+// ユーザーの追加・有効化・無効化・削除に合わせて、請求書フォルダの閲覧権限を付け外しする。
+// 失敗してもユーザー管理そのものは止めない（結果は返り値の invoiceAccess に入れる）。
+function syncInvoiceViewer_(email, allow) {
+  var folder = invoiceFolder_();
+  if (!folder || !email) return 'skipped';
+  var lc = String(email).trim().toLowerCase();
+  try {
+    if (folder.getOwner() && String(folder.getOwner().getEmail()).toLowerCase() === lc) return 'owner';
+  } catch (e) {}
+  try {
+    if (allow) folder.addViewer(lc); else folder.removeViewer(lc);
+    return allow ? 'added' : 'removed';
+  } catch (e) {
+    return 'error: ' + String(e && e.message || e).slice(0, 100);
+  }
+}
 
 // ★★★ クラウド保存（写真・テキスト）が失敗する時はこれを実行 ★★★
 //   Apps Script エディタ上部の関数選択で「authorizeAll」を選び ▶実行。
@@ -384,7 +410,7 @@ function getOrCreateFolder_(name) {
 }
 //   imagesOnly=true（ログイン不要ページ）は画像・PDFのみ受け付ける。
 //   ログイン済みは共有ボードで Excel 等も添付するため、種類は制限せずサイズのみ制限。
-function uploadFile_(name, type, dataBase64, maxBytes, imagesOnly) {
+function uploadFile_(name, type, dataBase64, maxBytes, imagesOnly, folderKind) {
   if (!dataBase64) throw new Error('data が必要です');
   if (imagesOnly && !UPLOAD_MIME_OK.test(String(type || ''))) return deny_('bad_type', '画像またはPDFのみアップロードできます');
   type = type || 'application/octet-stream';
@@ -392,6 +418,14 @@ function uploadFile_(name, type, dataBase64, maxBytes, imagesOnly) {
   var bytes = Utilities.base64Decode(dataBase64);
   var safeName = String(name || ('file_' + Date.now())).replace(/[\\\/:*?"<>|]/g, '_').slice(0, 120);
   var blob = Utilities.newBlob(bytes, type, safeName);
+  if (folderKind === 'invoice') {
+    // 請求書：限定フォルダに保存し、リンク共有はしない（フォルダの共有設定を引き継ぐ）
+    var inv = invoiceFolder_();
+    if (!inv) return deny_('invoice_folder_unset', '請求書の保存先フォルダが設定されていません。管理者に連絡してください。');
+    var invFile = inv.createFile(blob);
+    try { invFile.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
+    return { ok: true, fileId: invFile.getId(), url: 'https://drive.google.com/file/d/' + invFile.getId() + '/view' };
+  }
   var folder = getOrCreateFolder_(DRIVE_FOLDER_NAME);
   var file = folder.createFile(blob);
   // リンクを知っている全員が閲覧可（サムネイル表示に必要）
@@ -890,7 +924,7 @@ function addUser_(user) {
     true,
     new Date().toISOString(),
   ]);
-  return { ok: true };
+  return { ok: true, invoiceAccess: syncInvoiceViewer_(user.email, true) };
 }
 
 function updateUser_(email, patch) {
@@ -906,6 +940,8 @@ function updateUser_(email, patch) {
       if (patch.hasOwnProperty('active')) sh.getRange(r + 1, col['active'] + 1).setValue(!!patch.active);
       // 無効化・権限変更は、その人の全端末のセッションを失効させる（次回から再サインイン）
       if (patch.hasOwnProperty('active') || patch.hasOwnProperty('role')) revokeUserSessions_(email);
+      // 有効化・無効化に合わせて請求書フォルダの閲覧権限も付け外し
+      if (patch.hasOwnProperty('active')) return { ok: true, invoiceAccess: syncInvoiceViewer_(email, !!patch.active) };
       return { ok: true };
     }
   }
@@ -923,7 +959,10 @@ function removeUser_(email) {
   var emailCol = head.indexOf('email');
   var lc = String(email).toLowerCase();
   for (var r = values.length - 1; r >= 1; r--) {
-    if (String(values[r][emailCol]).toLowerCase() === lc) { sh.deleteRow(r + 1); revokeUserSessions_(email); return { ok: true }; }
+    if (String(values[r][emailCol]).toLowerCase() === lc) {
+      sh.deleteRow(r + 1); revokeUserSessions_(email);
+      return { ok: true, invoiceAccess: syncInvoiceViewer_(email, false) };
+    }
   }
   return { ok: false, message: '対象が見つかりません。' };
 }

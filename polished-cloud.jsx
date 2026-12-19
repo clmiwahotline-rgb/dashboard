@@ -82,8 +82,10 @@ const cloudUpdate     = (sheet, id, row) => cloudPost({ sheet, action: "update",
 const cloudDelete     = (sheet, id)      => cloudPost({ sheet, action: "delete", id });
 const cloudReplaceAll = (sheet, rows)    => cloudPost({ sheet, action: "replaceAll", rows });
 // Google Drive へファイルをアップロード（base64）。返り値 { ok, fileId, url }
-const cloudUploadFile = (name, type, dataBase64) =>
-  cloudPost({ sheet: "_files", action: "uploadFile", name, type, data: dataBase64 });
+// folder: "invoice" を渡すと請求書用の限定フォルダに「制限付き」で保存（社員・役員のみ閲覧可）
+const cloudUploadFile = (name, type, dataBase64, folder) =>
+  cloudPost(folder ? { sheet: "_files", action: "uploadFile", name, type, data: dataBase64, folder }
+                   : { sheet: "_files", action: "uploadFile", name, type, data: dataBase64 });
 // クレーム・事故品フォームの回答を「クレーム」シートへ取込。返り値 { ok, imported, total }
 const cloudImportClaimForm = () => cloudPost({ action: "importClaimForm" });
 // 車両報告フォームの回答を「給油」「整備」シートへ取込。返り値 { ok, fuel, maint, total }

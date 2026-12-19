@@ -295,7 +295,7 @@ const useInvoiceData = () => {
     for (const f of files) {
       let fileId = f.fileId || "";
       const b64 = (f.url || "").split(",")[1];
-      if (!fileId && b64) { try { const res = await cloudUploadFile(f.name, f.type || "application/pdf", b64); if (res && res.ok) fileId = res.fileId; } catch {} }
+      if (!fileId && b64) { try { const res = await cloudUploadFile(f.name, f.type || "application/pdf", b64, "invoice"); if (res && res.ok) fileId = res.fileId; } catch {} }
       out.push({ name: f.name, type: f.type, size: f.size, isImg: !!f.isImg, fileId });
     }
     const fm = iFileMapLoad(); fm[id] = files.map((f, i) => ({ ...f, fileId: out[i].fileId })); iFileMapSave(fm);
