@@ -1098,8 +1098,32 @@ function asTextRow_(headers, obj) {
 }
 
 // ─── 追加 ──────────────────────────────────────────────────────────
+// 請求書の番号（YYYY-NNNN、年内連番）をサーバー側で確定する。
+// 書き込みはスクリプトロック内で1件ずつ行われるため、複数端末から同時に追加しても重複しない。
+// 送られてきた番号が形式どおりで未使用ならそのまま使い、空・形式外・使用済みなら「その年の最大番号＋1」を振る。
+var INVOICE_SHEET = '請求書';
+function assignInvoiceNo_(sh, row) {
+  var m = String(row.no || '').match(/^(\d{4})-(\d+)$/);
+  var year = m ? m[1] : Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy');
+  var used = {};
+  var max = 0;
+  var values = sh.getLastRow() >= 1 ? sh.getDataRange().getValues() : [];
+  var col = values.length ? values[0].indexOf('no') : -1;
+  if (col >= 0) {
+    for (var r = 1; r < values.length; r++) {
+      var v = String(values[r][col] || '').trim();
+      used[v] = true;
+      var mm = v.match(/^(\d{4})-(\d+)$/);
+      if (mm && mm[1] === year) max = Math.max(max, parseInt(mm[2], 10));
+    }
+  }
+  if (m && !used[String(row.no).trim()]) return;
+  row.no = year + '-' + ('000' + (max + 1)).slice(-Math.max(4, String(max + 1).length));
+}
+
 function addRow_(name, row) {
   var sh = getOrCreateSheet_(name);
+  if (name === INVOICE_SHEET) assignInvoiceNo_(sh, row);
   if (!row.id) row.id = String(Date.now()) + Math.floor(Math.random() * 1000);
   if (!row.ts) row.ts = new Date().toISOString();
   var headers = ensureHeaders_(sh, Object.keys(row));
@@ -1107,7 +1131,9 @@ function addRow_(name, row) {
   var range = sh.getRange(rowIndex, 1, 1, headers.length);
   range.setNumberFormat('@');               // 文字列固定（日付/数値の自動変換を防ぐ）
   range.setValues([asTextRow_(headers, row)]);
-  return { ok: true, id: row.id, ts: row.ts };
+  var res = { ok: true, id: row.id, ts: row.ts };
+  if (name === INVOICE_SHEET) res.no = row.no;
+  return res;
 }
 
 // ─── 更新（id 一致行を上書き） ──────────────────────────────────────

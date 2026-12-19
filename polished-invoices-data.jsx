@@ -312,7 +312,13 @@ const useInvoiceData = () => {
       const cloudFiles = await uploadFiles(inv.id, inv.files);
       setInvoices((prev) => hydrateInv(prev.map((c) => (String(c.id) === String(inv.id) ? { ...c, files: cloudFiles.map((cf) => ({ ...cf })) } : c)), iFileMapLoad()));
       const payload = stripInv(inv, cloudFiles);
-      if (isNew) cloudAdd(INVOICE_SHEET, payload); else cloudUpdate(INVOICE_SHEET, inv.id, payload);
+      if (isNew) {
+        // 番号はサーバーが保存時に確定する（他の端末と重なった場合は空き番号に振り直される）
+        const res = await cloudAdd(INVOICE_SHEET, payload);
+        if (res && res.ok && res.no && res.no !== inv.no) {
+          setInvoices((prev) => prev.map((c) => (String(c.id) === String(inv.id) ? { ...c, no: res.no } : c)));
+        }
+      } else cloudUpdate(INVOICE_SHEET, inv.id, payload);
     }
   };
   const remove = (id) => {
