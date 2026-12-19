@@ -9,7 +9,7 @@ const AccountsPage = () => {
   const [err, setErr] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
-  const [form, setForm] = React.useState({ email: "", name: "", role: "staff" });
+  const [form, setForm] = React.useState({ email: "", name: "", role: "staff", shiftName: "" });
   const [toast, setToast] = React.useState("");
 
   const post = async (action, extra) => {
@@ -38,9 +38,9 @@ const AccountsPage = () => {
     const email = form.email.trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { setErr("正しいメールアドレスを入力してください"); return; }
     setBusy(true); setErr("");
-    const res = await post("addUser", { user: { email, name: form.name.trim(), role: form.role } });
+    const res = await post("addUser", { user: { email, name: form.name.trim(), role: form.role, shiftName: (form.shiftName || "").trim() } });
     setBusy(false);
-    if (res && res.ok) { setForm({ email: "", name: "", role: "staff" }); setAdding(false); flash("追加しました"); load(); }
+    if (res && res.ok) { setForm({ email: "", name: "", role: "staff", shiftName: "" }); setAdding(false); flash("追加しました"); load(); }
     else setErr((res && res.message) || "追加に失敗しました");
   };
 
@@ -56,6 +56,16 @@ const AccountsPage = () => {
     const res = await post("updateUser", { email: u.email, patch: { role } });
     setBusy(false);
     if (res && res.ok) { flash("権限を変更しました"); load(); } else setErr((res && res.message) || "更新に失敗しました");
+  };
+
+  // シフト上の名前（シフト表に書かれている名前。スマホの「自分のシフト」で使う）
+  const [shiftEdit, setShiftEdit] = React.useState({ email: "", value: "" });
+  const saveShiftName = async (u) => {
+    setBusy(true);
+    const res = await post("updateUser", { email: u.email, patch: { shiftName: shiftEdit.value.trim() } });
+    setBusy(false);
+    if (res && res.ok) { setShiftEdit({ email: "", value: "" }); flash("シフト上の名前を保存しました"); load(); }
+    else setErr((res && res.message) || "更新に失敗しました");
   };
 
   const removeUser = async (u) => {
@@ -129,6 +139,19 @@ const AccountsPage = () => {
                       <div className="ac-user-meta">
                         <div className="ac-user-name">{u.name || "—"}{isSelf(u) && <span className="ac-self">あなた</span>}</div>
                         <div className="ac-user-mail">{u.email}</div>
+                        {shiftEdit.email === u.email ? (
+                          <div className="ac-shift">
+                            <input className="input" style={{ height: 28, padding: "2px 8px", fontSize: 12, width: 140 }} placeholder="シフト表の名前" value={shiftEdit.value} autoFocus
+                                   onChange={(e) => setShiftEdit({ email: u.email, value: e.target.value })}
+                                   onKeyDown={(e) => { if (e.key === "Enter") saveShiftName(u); if (e.key === "Escape") setShiftEdit({ email: "", value: "" }); }} />
+                            <button className="btn btn-primary" style={{ height: 28, padding: "0 10px", fontSize: 12 }} disabled={busy} onClick={() => saveShiftName(u)}>保存</button>
+                            <button className="btn btn-ghost" style={{ height: 28, padding: "0 8px", fontSize: 12 }} onClick={() => setShiftEdit({ email: "", value: "" })}>取消</button>
+                          </div>
+                        ) : (
+                          <button className="ac-shift-link" onClick={() => setShiftEdit({ email: u.email, value: u.shiftName || "" })} title="シフト表に書かれている名前（スマホの「自分のシフト」で使います）">
+                            シフト上の名前：{u.shiftName ? <b>{u.shiftName}</b> : <span style={{ opacity: .6 }}>未設定</span>} ✎
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div className="ac-c-role">
@@ -172,6 +195,9 @@ const AccountsPage = () => {
               <label className="field-label" style={{ marginTop: 14 }}>名前（表示用）</label>
               <input className="input" type="text" placeholder="例: 山田 太郎" value={form.name}
                      onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <label className="field-label" style={{ marginTop: 14 }}>シフト上の名前（任意）</label>
+              <input className="input" type="text" placeholder="シフト表に書かれている名前（例: 山田）" value={form.shiftName || ""}
+                     onChange={(e) => setForm({ ...form, shiftName: e.target.value })} />
               <label className="field-label" style={{ marginTop: 14 }}>権限</label>
               <select className="input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                 <option value="staff">スタッフ（通常）</option>

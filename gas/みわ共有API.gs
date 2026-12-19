@@ -261,6 +261,21 @@ function doPost(e) {
     }
     var isAdmin = !!(who && who.role === 'admin');
 
+    // ─ シフト（Excel取込は管理者のみ。閲覧は汎用 get）─
+    if (action === 'whoami') {
+      if (!who) return reply_(deny_('auth_required', 'サインインが必要です。'), null);
+      return reply_(whoami_(who.email), null);
+    }
+    if (action === 'shiftPutMonth' || action === 'shiftDeleteMonth') {
+      if (!isAdmin) return reply_(deny_('forbidden', 'シフトの取り込み・削除は管理者のみ操作できます。'), null);
+      var lockS = LockService.getScriptLock();
+      lockS.waitLock(20000);
+      try {
+        return reply_(action === 'shiftPutMonth' ? shiftPutMonth_(body.month, body.stores, who.email)
+                                                 : shiftDeleteMonth_(body.month), null);
+      } finally { lockS.releaseLock(); }
+    }
+
     if (action === 'importClaimForm')    { return reply_(importClaimForm(), null); }
     if (action === 'importVehicleForm')  { return reply_(importVehicleForm(), null); }
     if (action === 'importFeedbackForm') { return reply_(importFeedbackForm(), null); }
@@ -277,6 +292,12 @@ function doPost(e) {
     }
 
     if (action === 'get') { return reply_(stripPrivateCols_(readSheet_(sheetName)), null); }
+
+    // シフトデータの書き換え（セル編集・一括置換）は管理者のみ
+    if (sheetName === SHIFT_DATA_SHEET && mode === 'enforce' && !isAdmin) {
+      authLog_(action, sheetName, 'forbidden', who && who.email);
+      return reply_(deny_('forbidden', 'シフトの編集は管理者のみ操作できます。'), null);
+    }
 
     if (action === 'replaceAll' && mode === 'enforce' && !isAdmin &&
         String(prop_('REPLACEALL_ADMIN_ONLY', 'false')).toLowerCase() === 'true') {
@@ -842,8 +863,9 @@ function userSheet_() {
   var sh = ss.getSheetByName(USER_SHEET);
   if (!sh) {
     sh = ss.insertSheet(USER_SHEET);
-    sh.appendRow(['email', 'name', 'role', 'active', 'addedAt']);
+    sh.appendRow(['email', 'name', 'role', 'active', 'addedAt', 'shiftName']);
   }
+  ensureUserCol_(sh, 'shiftName');
   // 先頭管理者を自動登録（無ければ）
   var existing = readSheet_(USER_SHEET).map(function (u) { return String(u.email || '').toLowerCase(); });
   adminEmails_().forEach(function (em) {
@@ -852,6 +874,14 @@ function userSheet_() {
     }
   });
   return sh;
+}
+
+// ユーザーシートに列が無ければ末尾に追加（シフト上の名前など）
+function ensureUserCol_(sh, name) {
+  var lastCol = sh.getLastColumn();
+  if (!lastCol) return;
+  var head = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
+  if (head.indexOf(name) < 0) sh.getRange(1, lastCol + 1).setValue(name);
 }
 
 function findUser_(email) {
@@ -885,6 +915,7 @@ function verifyLogin_(idToken) {
     name: u.name || payload.name || payload.email,
     picture: payload.picture || '',
     role: u.role === 'admin' ? 'admin' : 'staff',
+    shiftName: u.shiftName || '',
     sessionToken: sess.token,
     sessionExpiresAt: sess.expiresAt,
   };
@@ -906,6 +937,58 @@ function requireAdmin_(session, idToken) {
   return { ok: true, email: email };
 }
 
+// ─── シフト（Excel取込）─────────────────────────────────────────────
+// 「シフトデータ」シート：拠点ごと1行（id = 月__拠点, month, store, json, ts）。シフト画面の従来形式と同じ。
+var SHIFT_DATA_SHEET = 'シフトデータ';
+var SHIFT_MAX_STORES = 30;
+
+// 指定月の行だけを入れ替える（他の月はそのまま）
+function shiftPutMonth_(month, stores, byEmail) {
+  if (!/^\d{4}-\d{2}$/.test(String(month || ''))) return deny_('invalid_request', '月の形式が正しくありません（例 2026-07）。');
+  if (!stores || !stores.length || stores.length > SHIFT_MAX_STORES) return deny_('invalid_request', '拠点のデータがありません。');
+  var rows = [];
+  for (var i = 0; i < stores.length; i++) {
+    var s = stores[i];
+    if (!s || !s.store || !s.staff) return deny_('invalid_request', '拠点のデータが正しくありません。');
+    var json = JSON.stringify(s);
+    if (json.length > 45000) return deny_('too_large', '「' + s.store + '」のデータが大きすぎます。');
+    rows.push({ id: month + '__' + s.store, month: month, store: String(s.store), json: json, ts: String(Date.now()), by: byEmail || '' });
+  }
+  var sh = getOrCreateSheet_(SHIFT_DATA_SHEET);
+  var headers = ensureHeaders_(sh, ['month', 'store', 'json', 'by']);
+  var removed = removeShiftMonthRows_(sh, month);
+  var start = sh.getLastRow() + 1;
+  var range = sh.getRange(start, 1, rows.length, headers.length);
+  range.setNumberFormat('@');
+  range.setValues(rows.map(function (r) { return asTextRow_(headers, r); }));
+  return { ok: true, month: month, stores: rows.length, replaced: removed };
+}
+
+function shiftDeleteMonth_(month) {
+  if (!/^\d{4}-\d{2}$/.test(String(month || ''))) return deny_('invalid_request', '月の形式が正しくありません。');
+  var sh = getOrCreateSheet_(SHIFT_DATA_SHEET);
+  return { ok: true, month: month, removed: removeShiftMonthRows_(sh, month) };
+}
+
+function removeShiftMonthRows_(sh, month) {
+  var last = sh.getLastRow();
+  if (last < 2) return 0;
+  var values = sh.getRange(1, 1, last, sh.getLastColumn()).getValues();
+  var col = values[0].map(function (h) { return String(h).trim(); }).indexOf('month');
+  if (col < 0) return 0;
+  var n = 0;
+  for (var r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][col]) === month) { sh.deleteRow(r + 1); n++; }
+  }
+  return n;
+}
+
+// ログイン中の本人の情報（シフト上の名前を含む）
+function whoami_(email) {
+  var u = findUser_(email) || {};
+  return { ok: true, email: email, name: u.name || '', role: u.role === 'admin' ? 'admin' : 'staff', shiftName: u.shiftName || '' };
+}
+
 function listUsers_() {
   userSheet_();
   return { ok: true, users: readSheet_(USER_SHEET) };
@@ -924,6 +1007,11 @@ function addUser_(user) {
     true,
     new Date().toISOString(),
   ]);
+  if (user.shiftName) {
+    var hd = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+    var sc = hd.indexOf('shiftName');
+    if (sc >= 0) sh.getRange(sh.getLastRow(), sc + 1).setValue(String(user.shiftName).trim());
+  }
   return { ok: true, invoiceAccess: syncInvoiceViewer_(user.email, true) };
 }
 
@@ -938,6 +1026,7 @@ function updateUser_(email, patch) {
       if (patch.hasOwnProperty('name'))   sh.getRange(r + 1, col['name'] + 1).setValue(patch.name);
       if (patch.hasOwnProperty('role'))   sh.getRange(r + 1, col['role'] + 1).setValue(patch.role === 'admin' ? 'admin' : 'staff');
       if (patch.hasOwnProperty('active')) sh.getRange(r + 1, col['active'] + 1).setValue(!!patch.active);
+      if (patch.hasOwnProperty('shiftName') && col.hasOwnProperty('shiftName')) sh.getRange(r + 1, col['shiftName'] + 1).setValue(String(patch.shiftName || '').trim());
       // 無効化・権限変更は、その人の全端末のセッションを失効させる（次回から再サインイン）
       if (patch.hasOwnProperty('active') || patch.hasOwnProperty('role')) revokeUserSessions_(email);
       // 有効化・無効化に合わせて請求書フォルダの閲覧権限も付け外し

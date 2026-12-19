@@ -284,10 +284,12 @@ const NotesPanel = ({ stores, dates, notes, selDate, onAdd, onDel, onCSV, onRese
         <h3 className="card-title">変更メモ・連絡</h3>
         <span className="card-sub">当日の変更を記録 → 拠点カードに表示</span>
         <div className="right nf-tools">
+          {onCSV && <>
           <input ref={fileRef} type="file" accept=".csv,text/csv" style={{ display: "none" }}
                  onChange={(e) => { const f = e.target.files[0]; if (f) onCSV(f); e.target.value = ""; }} />
           <button className="nf-btn ghost" onClick={dlSample} title="取込フォーマットの見本をダウンロード">見本CSV</button>
-          <button className="nf-btn" onClick={() => fileRef.current && fileRef.current.click()}>CSV取込</button>
+          <button className="nf-btn ghost" onClick={() => fileRef.current && fileRef.current.click()}>CSV取込</button>
+          </>}
         </div>
       </div>
 
@@ -367,12 +369,139 @@ const HistoryPanel = ({ history, onClear }) => {
   );
 };
 
+// ── Excel取込（管理者）：ブラウザ内で読み取り → 確認 → 月ごとに保存 ──
+const fmtMonth = (m) => { const p = String(m || "").split("-"); return p.length === 2 ? `${p[0]}年${parseInt(p[1], 10)}月` : m; };
+const ShiftImportModal = ({ existingMonths, onClose, onSaved }) => {
+  const [state, setState] = React.useState("pick");   // pick → reading → choose → saving
+  const [err, setErr] = React.useState("");
+  const [months, setMonths] = React.useState([]);
+  const [month, setMonth] = React.useState("");
+  const [fileName, setFileName] = React.useState("");
+  const fileRef = React.useRef(null);
+  const X = window.MiwaShiftXlsx;
+
+  const onFile = async (file) => {
+    if (!file) return;
+    setErr(""); setFileName(file.name); setState("reading");
+    try {
+      if (typeof DecompressionStream === "undefined") throw new Error("このブラウザでは Excel を読み取れません。PCの Chrome / Edge / Safari の最新版でお試しください。");
+      const book = await X.readWorkbook(await file.arrayBuffer());
+      const list = X.listMonths(book).map((m) => ({ ...m, data: X.buildMonth(m) }));
+      if (!list.length) throw new Error("店舗ごとのシフト表（シート名 例「本7」「八7仮」）が見つかりませんでした。");
+      setMonths(list); setMonth(list[0].month); setState("choose");
+    } catch (e) { setErr(String((e && e.message) || e)); setState("pick"); }
+  };
+
+  const cur = months.find((m) => m.month === month);
+  const sum = cur ? X.summarize(cur.data) : null;
+  const save = async () => {
+    if (!cur) return;
+    setState("saving"); setErr("");
+    const stores = cur.data.stores.map((s) => ({ store: s.store, sheet: s.sheet, dates: s.dates, events: s.events, help: s.help, staff: s.staff }));
+    const res = await window.MiwaShift.post({ action: "shiftPutMonth", month: cur.month, stores });
+    if (res && res.ok) { onSaved(cur.month, res); return; }
+    setErr((res && res.message) || "保存できませんでした。"); setState("choose");
+  };
+
+  return (
+    <div className="shx-overlay" onClick={(e) => { if (e.target === e.currentTarget && state !== "saving") onClose(); }}>
+      <div className="shx-modal" role="dialog" aria-label="シフトExcelの取り込み">
+        <div className="shx-head"><h3>シフトExcelの取り込み</h3><button className="shx-x" onClick={onClose} disabled={state === "saving"} aria-label="閉じる">×</button></div>
+        <div className="shx-body">
+          <input ref={fileRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style={{ display: "none" }}
+                 onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; onFile(f); }} />
+          {(state === "pick" || state === "reading") && (
+            <div className="shx-drop" onClick={() => state === "pick" && fileRef.current && fileRef.current.click()}
+                 onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (state === "pick") onFile(e.dataTransfer.files[0]); }}>
+              {state === "reading" ? <>⏳ 「{fileName}」を読み取り中…</> : <>📄 毎月のシフトExcel（.xlsx）を選ぶ／ドロップ<br /><small>ファイルはこのPCの中だけで読み取り、どこにも送りません。保存されるのはシフトの内容だけです。</small></>}
+            </div>
+          )}
+          {(state === "choose" || state === "saving") && cur && (
+            <>
+              <div className="shx-row">
+                <label>取り込む月</label>
+                <select className="nf-input" value={month} onChange={(e) => setMonth(e.target.value)} disabled={state === "saving"}>
+                  {months.map((m) => <option key={m.month} value={m.month}>{fmtMonth(m.month)}（{m.sheets.length}拠点）{existingMonths.includes(m.month) ? " ・ 保存済み→置き換え" : ""}</option>)}
+                </select>
+              </div>
+              <div className="shx-sum">{sum.stores}拠点 ・ {sum.people}名 ・ 勤務 {sum.cells}コマ</div>
+              <table className="shx-table">
+                <thead><tr><th>拠点</th><th>使うシート</th><th className="r">人数</th><th className="r">勤務コマ</th><th className="r">応援受入</th></tr></thead>
+                <tbody>
+                  {cur.data.stores.map((s) => (
+                    <tr key={s.store}>
+                      <td>{s.store}</td>
+                      <td>{s.sheet}{/仮/.test(s.sheet) && <span className="shx-tag">仮</span>}</td>
+                      <td className="r">{s.staff.length}</td>
+                      <td className="r">{s.staff.reduce((a, p) => a + Object.keys(p.cells).length, 0)}</td>
+                      <td className="r">{Object.values(s.help || {}).reduce((a, l) => a + l.length, 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {cur.missing.length > 0 && <div className="shx-warn">この月のシートが見つからない拠点：{cur.missing.join("、")}</div>}
+              {existingMonths.includes(cur.month) && <div className="shx-warn">{fmtMonth(cur.month)}はすでに保存されています。保存すると、この月だけが新しい内容に置き換わります（他の月はそのまま）。</div>}
+              <div className="shx-note">同じ拠点に確定版と「仮」がある場合は確定版を使います。</div>
+            </>
+          )}
+          {err && <div className="shx-err">{err}</div>}
+        </div>
+        <div className="shx-foot">
+          {state === "choose" && <button className="nf-btn ghost" onClick={() => { setState("pick"); setMonths([]); }}>別のファイル</button>}
+          <button className="nf-btn ghost" onClick={onClose} disabled={state === "saving"}>キャンセル</button>
+          {(state === "choose" || state === "saving") && <button className="nf-btn" onClick={save} disabled={state === "saving"}>{state === "saving" ? "保存中…" : `${fmtMonth(month)}を保存`}</button>}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── 勤務時間の集計（管理者）──
+const HoursSummary = ({ data }) => {
+  const rows = React.useMemo(() => window.MiwaShift ? window.MiwaShift.summarize(data) : [], [data]);
+  const [q, setQ] = React.useState("");
+  const shown = rows.filter((r) => !q || r.name.includes(q) || r.stores.some((s) => s.includes(q)));
+  const total = shown.reduce((a, r) => a + r.hours, 0);
+  const dl = () => {
+    const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [["氏名", "拠点", "出勤日数", "勤務時間"].map(esc).join(",")]
+      .concat(rows.map((r) => [r.name, r.stores.join("・"), r.days, r.hours].map(esc).join(",")));
+    const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `勤務時間集計_${data.month}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h3 className="card-title">勤務時間の集計</h3>
+        <span className="card-sub">{fmtMonth(data.month)} ・ {rows.length}名 ・ 管理者のみ表示</span>
+        <div className="right nf-tools">
+          <input className="nf-input" placeholder="氏名・拠点で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 160 }} />
+          <button className="nf-btn ghost" onClick={dl}>CSV</button>
+        </div>
+      </div>
+      <div className="shx-sumwrap">
+        <table className="shx-table">
+          <thead><tr><th>氏名</th><th>拠点</th><th className="r">出勤日数</th><th className="r">勤務時間</th></tr></thead>
+          <tbody>
+            {shown.map((r) => <tr key={r.name + r.stores.join()}><td>{r.name}</td><td>{r.stores.join("・")}</td><td className="r">{r.days}日</td><td className="r">{r.hours}h</td></tr>)}
+            {!shown.length && <tr><td colSpan={4} className="shx-empty">該当なし</td></tr>}
+          </tbody>
+          {shown.length > 0 && <tfoot><tr><td colSpan={3}>合計</td><td className="r">{Math.round(total * 4) / 4}h</td></tr></tfoot>}
+        </table>
+      </div>
+      <div className="shx-note" style={{ padding: "0 16px 14px" }}>※ 終了時刻が書かれていない勤務（例「8:30-」）は時間に含めていません。</div>
+    </div>
+  );
+};
+
 // ── ページ ──
 const StoresPage = () => {
   const [dark, setDark] = React.useState(false);
   React.useEffect(() => { document.documentElement.setAttribute("data-theme", dark ? "dark" : "light"); }, [dark]);
 
-  const [data, setData] = React.useState(() => recomputeData(loadShiftData()));
+  // シフトはクラウド（ログイン必須）からのみ読み込む。読み込むまでは空
+  const [data, setData] = React.useState(() => ({ month: "", stores: [], _allDates: [] }));
   const [notes, setNotes] = React.useState(loadNotes);
   const [history, setHistory] = React.useState(loadHistory);
   const stores = data.stores;
@@ -384,14 +513,18 @@ const StoresPage = () => {
   const realToday = ymd(new Date());
   const startIdx = dates.indexOf(realToday) >= 0 ? dates.indexOf(realToday) : 0;
   const [dateIdx, setDateIdx] = React.useState(startIdx);
-  const di = Math.min(dateIdx, dates.length - 1);
+  const di = Math.max(0, Math.min(dateIdx, dates.length - 1));
   const selDate = dates[di];
   const isToday = selDate === realToday;
 
   const [storeIdx, setStoreIdx] = React.useState(0);
+  React.useEffect(() => {
+    const i = dates.indexOf(realToday);
+    setDateIdx(i >= 0 ? i : 0); setStoreIdx(0);
+  }, [data.month]); // eslint-disable-line
   const [dir, setDir] = React.useState(1);
   const scrollRef = React.useRef(null);
-  const si = Math.min(storeIdx, stores.length - 1);
+  const si = Math.max(0, Math.min(storeIdx, stores.length - 1));
   const goStore = (next) => { const i = Math.max(0, Math.min(stores.length - 1, next)); setDir(i >= si ? 1 : -1); setStoreIdx(i); };
 
   const totals = React.useMemo(() => {
@@ -478,37 +611,31 @@ const StoresPage = () => {
   React.useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2200); return () => clearTimeout(t); }, [toast]);
 
   const storeRow = (month, s) => ({ id: `${month}__${s.store}`, month, store: s.store, json: JSON.stringify(s), ts: Date.now() });
-  // 空のデータでクラウドを上書きしない（全月のシフトが消えるため）
-  const pushAllStores = (d) => { if (cloudOn && d && d.stores && d.stores.length) cloudReplaceAll(SHIFT_SHEET, d.stores.map((s) => storeRow(d.month, s))); };
   const pushOneStore = (d, s) => { if (cloudOn && s) { const r = storeRow(d.month, s); cloudUpdate(SHIFT_SHEET, r.id, r); } };
 
-  React.useEffect(() => {
-    if (!cloudOn) return;
-    let cancelled = false;
-    (async () => {
-      const remote = await cloudGet(SHIFT_SHEET);
-      if (cancelled || remote == null) return;
-      // この端末の月がクラウドに無ければ、クラウドにある最新の月を表示する
-      let month = data.month;
-      if (!remote.some((r) => r.month === month) && (!data.stores || !data.stores.length)) {
-        const months = remote.map((r) => String(r.month || "")).filter(Boolean).sort();
-        if (months.length) month = months[months.length - 1];
-      }
-      const monthRows = remote.filter((r) => r.month === month);
-      if (monthRows.length) {
-        const stores = monthRows.map((r) => { try { return JSON.parse(r.json); } catch { return null; } }).filter(Boolean);
-        if (stores.length) {
-          const nd = { ...data, month, stores };
-          recomputeData(nd);
-          setData(nd);
-          setCloudTs(Math.max(...monthRows.map((r) => Number(r.ts) || 0)));
-        }
-      } else {
-        pushAllStores(data);   // 初回：ローカルをクラウドへ移行
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [cloudOn]); // eslint-disable-line
+  const isAdmin = !!(window.MiwaAuth && window.MiwaAuth.isAdmin && window.MiwaAuth.isAdmin());
+  const [months, setMonths] = React.useState([]);
+  const [loadState, setLoadState] = React.useState(cloudOn ? "loading" : "off");
+  const [importOpen, setImportOpen] = React.useState(false);
+  const applyShift = (d) => {
+    if (d) { const nd = JSON.parse(JSON.stringify(d)); recomputeData(nd); setData(nd); setCloudTs(d._cloudTs || 0); }
+    else setData({ month: "", stores: [], _allDates: [] });
+    setMonths(window.MiwaShift ? window.MiwaShift.months() : []);
+  };
+  const reloadShift = async (wantMonth) => {
+    if (!window.MiwaShift) { setLoadState("error"); return; }
+    const d = await window.MiwaShift.load();
+    if (wantMonth && window.MiwaShift.months().includes(wantMonth)) applyShift(window.MiwaShift.select(wantMonth));
+    else applyShift(d);
+    setLoadState(window.MiwaShift.loaded() ? "ok" : "error");
+  };
+  React.useEffect(() => { if (cloudOn) reloadShift(); }, []); // eslint-disable-line
+  const changeMonth = (m) => { if (window.MiwaShift) applyShift(window.MiwaShift.select(m)); };
+  const onImported = (month, res) => {
+    setImportOpen(false);
+    setToast(`${fmtMonth(month)}のシフトを保存しました（${res.stores}拠点）`);
+    reloadShift(month);
+  };
 
   // セル編集：時間テキストを更新 → 再集計 → 該当拠点だけクラウド反映
   const editCell = (storeName, staffName, date, rawText) => {
@@ -541,24 +668,19 @@ const StoresPage = () => {
       const res = importShiftCSV(String(rdr.result), data);
       if (res.error) { alert("取込エラー：" + res.error); return; }
       recomputeData(res.data);
-      setData({ ...res.data });
-      saveShiftData(res.data);
-      pushAllStores(res.data);
-      setCloudTs(Date.now());
-      alert(`CSVを取り込みました（${res.added}件の勤務を反映、全${res.data.stores.length}拠点）`);
+      if (!res.data.month || !res.data.stores.length) { alert("取込エラー：取り込める勤務がありませんでした"); return; }
+      (async () => {
+        const out = await window.MiwaShift.post({ action: "shiftPutMonth", month: res.data.month, stores: res.data.stores });
+        if (!out || !out.ok) { alert("保存できませんでした：" + ((out && out.message) || "")); return; }
+        await reloadShift(res.data.month);
+        alert(`CSVを取り込みました（${res.added}件の勤務を反映、全${res.data.stores.length}拠点）`);
+      })();
     };
     rdr.readAsText(file, "utf-8");
   };
-  const onResetData = () => {
-    if (!confirm("CSV取込分をクリアし、初期データに戻します。よろしいですか？")) return;
-    resetShiftData();
-    const d = recomputeData(window.SHIFT_2026_06 || { month: "2026-06", stores: [] });
-    setData({ ...d });
-    pushAllStores(d);
-    setCloudTs(Date.now());
-  };
 
-  const wd = wdOf(selDate);
+  const wd = selDate ? wdOf(selDate) : "";
+  const empty = !stores.length;
   const wdCls = wd === "土" ? "sat" : wd === "日" ? "sun" : "";
 
   return (
@@ -569,17 +691,32 @@ const StoresPage = () => {
           <div className="greet">
             <div>
               <h1>シフト</h1>
-              <div className="sub">{(() => { const m = (data.month || "").split("-"); return m.length === 2 ? `${m[0]}年${parseInt(m[1], 10)}月` : data.month; })()} ・ 全{stores.length}拠点{cloudOn ? (cloudTs ? ` ・ ☁ 同期（更新 ${new Date(cloudTs).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}）` : " ・ ☁ 同期") : ""}</div>
+              <div className="sub">{empty ? (loadState === "loading" ? "読み込み中…" : "シフトデータがありません") : <>{fmtMonth(data.month)} ・ 全{stores.length}拠点</>}{cloudOn ? (cloudTs ? ` ・ ☁ 同期（更新 ${new Date(cloudTs).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}）` : " ・ ☁ 同期") : ""}</div>
             </div>
             <div className="right" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <button className={`nf-btn ${editMode ? "" : "ghost"}`} onClick={() => setEditMode((v) => !v)} title="月間表のセルをタップして時間を編集">{editMode ? "✓ 編集を終了" : "✎ シフト編集"}</button>
-              <button className="nf-btn ghost" onClick={onResetData} title="CSV取込をクリアして初期データに戻す">初期化</button>
+              {months.length > 0 && (
+                <select className="nf-input" value={data.month} onChange={(e) => changeMonth(e.target.value)} aria-label="表示する月" style={{ width: "auto" }}>
+                  {months.slice().reverse().map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}
+                </select>
+              )}
+              {isAdmin && !empty && <button className={`nf-btn ${editMode ? "" : "ghost"}`} onClick={() => setEditMode((v) => !v)} title="月間表のセルをタップして時間を編集">{editMode ? "✓ 編集を終了" : "✎ シフト編集"}</button>}
+              {isAdmin && cloudOn && <button className="nf-btn" onClick={() => setImportOpen(true)} title="毎月のシフトExcelを取り込む">Excel取込</button>}
             </div>
           </div>
 
-          {/* 変更メモ + CSV取込 */}
+          {empty ? (
+            <div className="card">
+              <div className="shx-emptycard">
+                {loadState === "loading" ? "⏳ シフトを読み込み中…"
+                  : loadState === "error" ? "シフトを読み込めませんでした。ページを再読み込みしてください。"
+                  : isAdmin ? <>まだシフトが保存されていません。右上の「Excel取込」から毎月のシフトExcelを取り込んでください。</>
+                  : "まだシフトが登録されていません。"}
+              </div>
+            </div>
+          ) : <>
+          {/* 変更メモ + CSV取込（CSVは管理者のみ） */}
           <NotesPanel stores={stores} dates={dates} notes={notes} selDate={selDate}
-                      onAdd={addNote} onDel={delNote} onCSV={onCSV} onResetData={onResetData} />
+                      onAdd={addNote} onDel={delNote} onCSV={isAdmin ? onCSV : null} />
 
           {/* 各拠点のシフト状況 */}
           <div className="card">
@@ -650,11 +787,16 @@ const StoresPage = () => {
             </div>
           </div>
 
+          {/* 勤務時間の集計（管理者のみ） */}
+          {isAdmin && <HoursSummary data={data} />}
+
           {/* 編集履歴 */}
           <HistoryPanel history={history} onClear={clearHistory} />
+          </>}
         </main>
       </div>
       {toast && <div className="toast" onClick={() => setToast("")}>{toast}</div>}
+      {importOpen && <ShiftImportModal existingMonths={months} onClose={() => setImportOpen(false)} onSaved={onImported} />}
     </div>
   );
 };

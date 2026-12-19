@@ -647,7 +647,7 @@ const TodayShiftCard = () => {
     return () => clearInterval(t);
   }, []);
 
-  const SHIFT = (typeof window !== "undefined" && window.SHIFT_2026_06) || null;
+  const SHIFT = window.useShiftLive ? window.useShiftLive() : ((typeof window !== "undefined" && window.SHIFT_2026_06) || null);
   if (!SHIFT) {
     return (
       <div className="card">

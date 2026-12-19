@@ -196,19 +196,65 @@ const MShiftMonthly = ({ SHIFT }) => {
   );
 };
 
+// ── 自分のシフト（アカウント管理の「シフト上の名前」で照合）──────────
+const MShiftMine = ({ SHIFT }) => {
+  const [me, setMe] = React.useState(null);
+  React.useEffect(() => { let ok = true; if (window.MiwaShift) window.MiwaShift.me().then((m) => { if (ok) setMe(m); }); return () => { ok = false; }; }, []);
+  if (!me) return <div className="m-empty">読み込み中…</div>;
+  const name = me.shiftName || "";
+  if (!name) return <div className="m-empty">シフト上の名前が登録されていません。<br />管理者に「アカウント管理」で設定してもらうと、自分のシフトだけを表示できます。</div>;
+  const hits = window.MiwaShift.findStaff(SHIFT, name);
+  if (!hits.length) return <div className="m-empty">{SHIFT.month ? `${+SHIFT.month.slice(5)}月` : ""}のシフトに「{name}」さんが見つかりません。</div>;
+  const todayISO = msYmd(new Date());
+  const list = [];
+  hits.forEach(({ store, staff }) => Object.keys(staff.cells || {}).forEach((d) => {
+    const c = staff.cells[d];
+    if (c && (c.time || c.raw)) list.push({ d, store, raw: c.raw, time: c.time });
+  }));
+  list.sort((a, b) => a.d.localeCompare(b.d));
+  const days = hits.reduce((a, h) => a + (h.staff.days || 0), 0);
+  const hours = Math.round(hits.reduce((a, h) => a + (h.staff.hours || 0), 0) * 4) / 4;
+  const next = list.find((x) => x.d >= todayISO);
+  return (
+    <div>
+      <div className="m-card" style={{ marginBottom: 12 }}>
+        <div className="m-card-body">
+          <div style={{ fontWeight: 700 }}>{name}さん ・ {+String(SHIFT.month).slice(5)}月</div>
+          <div style={{ marginTop: 4, color: "var(--ink-soft, #666)" }}>出勤 {days}日 ・ 約{hours}時間{hits.length > 1 ? ` ・ ${hits.map((h) => h.store).join("／")}` : ` ・ ${hits[0].store}`}</div>
+          {next && <div style={{ marginTop: 6 }}>次の出勤：<b>{+next.d.slice(5, 7)}/{+next.d.slice(8)}（{MS_DOW[new Date(next.d + "T00:00:00").getDay()]}）{next.time ? next.time.text : next.raw}</b></div>}
+        </div>
+      </div>
+      <div className="m-card">
+        <div className="m-shift-rows">
+          {list.map((x) => {
+            const dw = MS_DOW[new Date(x.d + "T00:00:00").getDay()];
+            const past = x.d < todayISO;
+            return (
+              <div key={x.d + x.store} className="m-shift-row" style={{ opacity: past ? 0.45 : 1, fontWeight: x.d === todayISO ? 700 : 400 }}>
+                <span className="m-shift-row-name">{+x.d.slice(5, 7)}/{+x.d.slice(8)}（{dw}）{x.d === todayISO ? " 今日" : ""}</span>
+                <span className="m-shift-row-time">{x.raw}{hits.length > 1 ? ` ・ ${x.store}` : ""}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ── メイン ─────────────────────────────────────────
 const MShift = ({ registerHeader, registerFab }) => {
-  const SHIFT = (typeof window !== "undefined" && window.SHIFT_2026_06) || null;
+  const SHIFT = window.useShiftLive ? window.useShiftLive() : ((typeof window !== "undefined" && window.SHIFT_2026_06) || null);
   const now = new Date();
   const tomorrowMode = now.getHours() >= 20;
   const [tab, setTab] = React.useState("today");
 
   React.useEffect(() => {
-    registerHeader && registerHeader({ title: "シフト", sub: tab === "today" ? (tomorrowMode ? "20時以降：翌日の出勤" : "本日の出勤") : "月間スケジュール" });
+    registerHeader && registerHeader({ title: "シフト", sub: tab === "today" ? (tomorrowMode ? "20時以降：翌日の出勤" : "本日の出勤") : tab === "mine" ? "自分のシフト" : "月間スケジュール" });
     registerFab && registerFab(null);
   }, [tab]);
 
-  if (!SHIFT) return <div className="m-empty" style={{ marginTop: 30 }}>シフトデータがありません</div>;
+  if (!SHIFT) return <div className="m-empty" style={{ marginTop: 30 }}>{window.MiwaShift && !window.MiwaShift.loaded() ? "シフトを読み込み中…" : "シフトデータがありません"}</div>;
 
   return (
     <div>
@@ -216,11 +262,15 @@ const MShift = ({ registerHeader, registerFab }) => {
         <button className={`m-chip ${tab === "today" ? "active" : ""}`} onClick={() => setTab("today")}>
           {tomorrowMode ? "翌日" : "今日"}の出勤
         </button>
+        <button className={`m-chip ${tab === "mine" ? "active" : ""}`} onClick={() => setTab("mine")}>
+          自分
+        </button>
         <button className={`m-chip ${tab === "monthly" ? "active" : ""}`} onClick={() => setTab("monthly")}>
           月間スケジュール
         </button>
       </div>
       {tab === "today"   && <MShiftToday   SHIFT={SHIFT} />}
+      {tab === "mine"    && <MShiftMine    SHIFT={SHIFT} />}
       {tab === "monthly" && <MShiftMonthly SHIFT={SHIFT} />}
     </div>
   );

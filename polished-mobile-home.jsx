@@ -139,7 +139,7 @@ const M_SAMPLE_STAIN = [{ date: "2026-05-30", processed: 14, failed: 1 }];
 
 // 現在の出勤（コンパクト）
 const MShiftMini = ({ go }) => {
-  const SHIFT = (typeof window !== "undefined" && window.SHIFT_2026_06) || null;
+  const SHIFT = window.useShiftLive ? window.useShiftLive() : ((typeof window !== "undefined" && window.SHIFT_2026_06) || null);
   const now = new Date();
   if (!SHIFT) return null;
   const dset = new Set();
