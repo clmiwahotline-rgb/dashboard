@@ -148,6 +148,28 @@ let knowledgeBase = [];
 let unansweredList = [];
 let historyLog = [];
 let nextId = 100;
+// 新しい番号は「今ある最大の番号 + 1」以上にする。
+// 端末ごとの nextId だけに頼ると、別の端末で追加された番号と重なる（101〜111 が重複していた原因）。
+function newKbId() {
+  let max = 0;
+  (knowledgeBase || []).concat(unansweredList || []).forEach(function(k) {
+    const n = Number(k && k.id);
+    if (isFinite(n) && n < 1e12 && n > max) max = n;   // 時刻由来の大きな番号は除外
+  });
+  const id = Math.max(Number(nextId) || 100, max + 1);
+  nextId = id + 1;
+  return id;
+}
+// 同じ番号の知識が複数あれば、2件目以降に新しい番号を振り直す（削除・編集で巻き込まないため）
+function fixDuplicateKbIds() {
+  const seen = new Set(); let changed = 0;
+  (knowledgeBase || []).forEach(function(k) {
+    const key = String(k.id);
+    if (seen.has(key)) { k.id = newKbId(); changed++; }
+    seen.add(String(k.id));
+  });
+  return changed;
+}
 let statsAnswered = 0;
 let editingKBId = null;
 
@@ -253,8 +275,13 @@ async function syncKBFromCloud() {
       // pullが走ると全上書きで消えてしまう既知バグの対策）を退避しておき、
       // クラウド側の内容とマージする。
       const cloudIds = new Set(kbData.map(function(item) { return String(item.id || ''); }));
+      // 初めて開いた端末では、組み込みの初期データ（FAQ_KB_SEED）が入っている。
+      // それを「この端末で追加した項目」と見なすと、クラウドで削除済みの初期項目が復活してしまうため除外する。
+      const seedQ = new Map(FAQ_KB_SEED.map(function(k) { return [String(k.id), k.q]; }));
       const localOnly = (knowledgeBase || []).filter(function(item) {
-        return item && !cloudIds.has(String(item.id || ''));
+        if (!item || cloudIds.has(String(item.id || ''))) return false;
+        if (seedQ.get(String(item.id)) === item.q) return false;
+        return true;
       });
       knowledgeBase = kbData.map(function(item) {
         const id = String(item.id || '');
@@ -287,6 +314,11 @@ async function syncKBFromCloud() {
       const uaCloudQs = new Set(mergedUa.map(u => (u.q || '').trim()));
       const uaLocalOnly = (unansweredList || []).filter(u => u && !uaCloudQs.has((u.q || '').trim()) && !_suppressedUAQuestions.has((u.q || '').trim()));
       unansweredList = uaLocalOnly.length > 0 ? mergedUa.concat(uaLocalOnly) : mergedUa;
+    }
+    const _dupFixed = fixDuplicateKbIds();
+    if (_dupFixed > 0) {
+      console.log('[FAQ] 重複していた番号を振り直しました:', _dupFixed);
+      faqCloudReplaceAll('知識ベース', knowledgeBase).catch(function(e) { console.warn('番号振り直し後の送信失敗:', e); });
     }
     try { localStorage.setItem(FAQ_LS_KEY, JSON.stringify({ knowledgeBase, unansweredList, nextId, statsAnswered })); } catch(e) {}
     _cldSt = _faqUnsynced() ? 'error' : 'ok'; _cldBadge();
@@ -526,7 +558,7 @@ function commitApproveAnswer(id, decision) {
     }
   } else {
     const newKb = {
-      id: nextId++, q: item.q, a,
+      id: newKbId(), q: item.q, a,
       category: cat || '未分類', source: '未回答リストから追加',
       images: imgs, addedAt: nowStr()
     };
@@ -574,7 +606,7 @@ function addUnansweredManual() {
   const q = (el?.value || '').trim();
   if (!q) return;
   if (unansweredList.find(u => u.q === q)) { alert('同じ質問がすでに未回答リストにあります'); el.value = ''; return; }
-  const newUa = { id: nextId++, q, addedAt: nowStr(), answered: false };
+  const newUa = { id: newKbId(), q, addedAt: nowStr(), answered: false };
   unansweredList.unshift(newUa);
   el.value = '';
   persistFaq();
@@ -926,7 +958,7 @@ function commitImport() {
       }
     }
     knowledgeBase.push({
-      id: nextId++, q: c.q.trim(), a,
+      id: newKbId(), q: c.q.trim(), a,
       category: c.category || '未分類', source: '一括取り込み',
       images: imgs, addedAt: nowStr()
     });
@@ -1238,7 +1270,7 @@ function commitAddKB(decision) {
     }
   } else {
     const addedKb = {
-      id: nextId++, q, a,
+      id: newKbId(), q, a,
       category: cat || '未分類', source: src || '手動追加',
       images: imgs, addedAt: nowStr()
     };
@@ -1814,7 +1846,7 @@ function autoAddUnansweredToList(logs) {
     if (_suppressedUAQuestions.has(q)) return; // 手動削除された質問は再追加しない
     const already = unansweredList.some(u => u.q.trim() === q);
     if (!already) {
-      unansweredList.unshift({ id: nextId++, q, addedAt: r.ts ? r.ts.slice(0,10) : nowStr(), status: '未回答', answered: false });
+      unansweredList.unshift({ id: newKbId(), q, addedAt: r.ts ? r.ts.slice(0,10) : nowStr(), status: '未回答', answered: false });
       added = true;
     }
   });
