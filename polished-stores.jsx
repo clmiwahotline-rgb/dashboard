@@ -478,7 +478,8 @@ const StoresPage = () => {
   React.useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2200); return () => clearTimeout(t); }, [toast]);
 
   const storeRow = (month, s) => ({ id: `${month}__${s.store}`, month, store: s.store, json: JSON.stringify(s), ts: Date.now() });
-  const pushAllStores = (d) => { if (cloudOn) cloudReplaceAll(SHIFT_SHEET, d.stores.map((s) => storeRow(d.month, s))); };
+  // 空のデータでクラウドを上書きしない（全月のシフトが消えるため）
+  const pushAllStores = (d) => { if (cloudOn && d && d.stores && d.stores.length) cloudReplaceAll(SHIFT_SHEET, d.stores.map((s) => storeRow(d.month, s))); };
   const pushOneStore = (d, s) => { if (cloudOn && s) { const r = storeRow(d.month, s); cloudUpdate(SHIFT_SHEET, r.id, r); } };
 
   React.useEffect(() => {
@@ -487,11 +488,17 @@ const StoresPage = () => {
     (async () => {
       const remote = await cloudGet(SHIFT_SHEET);
       if (cancelled || remote == null) return;
-      const monthRows = remote.filter((r) => r.month === data.month);
+      // この端末の月がクラウドに無ければ、クラウドにある最新の月を表示する
+      let month = data.month;
+      if (!remote.some((r) => r.month === month) && (!data.stores || !data.stores.length)) {
+        const months = remote.map((r) => String(r.month || "")).filter(Boolean).sort();
+        if (months.length) month = months[months.length - 1];
+      }
+      const monthRows = remote.filter((r) => r.month === month);
       if (monthRows.length) {
         const stores = monthRows.map((r) => { try { return JSON.parse(r.json); } catch { return null; } }).filter(Boolean);
         if (stores.length) {
-          const nd = { ...data, stores };
+          const nd = { ...data, month, stores };
           recomputeData(nd);
           setData(nd);
           setCloudTs(Math.max(...monthRows.map((r) => Number(r.ts) || 0)));
