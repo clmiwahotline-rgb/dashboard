@@ -190,7 +190,7 @@ const AccountsPage = () => {
             </div>
             <div className="modal-body">
               <label className="field-label">Google アカウント（メール） <span className="req">必須</span></label>
-              <input className="input" type="email" placeholder="例: admin@example.invalid" value={form.email}
+              <input className="input" type="email" placeholder="例: 〇〇@gmail.com" value={form.email}
                      onChange={(e) => setForm({ ...form, email: e.target.value })} autoFocus />
               <label className="field-label" style={{ marginTop: 14 }}>名前（表示用）</label>
               <input className="input" type="text" placeholder="例: 山田 太郎" value={form.name}
