@@ -73,14 +73,56 @@ async function faqCloudGet(sheet) {
 
 async function faqCloudReplaceAll(sheet, rows) {
   if (!DEFAULT_KB_GAS) return { ok: false };
+  let data;
   try {
     const res = await fetch(DEFAULT_KB_GAS, {
       method: 'POST', redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ sheet, action: 'replaceAll', rows, token: loadCloudCfg().token || '' })
     });
-    return await res.json();
-  } catch(e) { return { ok: false, error: String(e) }; }
+    data = await res.json();
+  } catch(e) { data = { ok: false, error: 'network', message: String(e) }; }
+  const failed = !data || data.ok === false || !!data.error;
+  if (failed) _faqSaveFailed(sheet, data);
+  else if (sheet === '知識ベース') _faqSaveSucceeded();
+  return failed ? Object.assign({ ok: false }, data || {}) : data;
+}
+
+// ── 保存失敗の表示（以前は失敗しても何も表示されず、更新で消えたように見えていた） ──
+const FAQ_UNSYNCED_KEY = 'miwa.faq.kb.unsynced';
+function _faqUnsynced() { try { return localStorage.getItem(FAQ_UNSYNCED_KEY) === '1'; } catch(e) { return false; } }
+function _faqSaveFailed(sheet, data) {
+  const err = data && (data.error || data.code);
+  const reason = err === 'unauthorized'
+    ? '合言葉（認証トークン）が違います。「☁️ Googleスプレッドシート連携」の認証トークン欄を確認してください。'
+    : err === 'network'
+      ? '通信できませんでした。電波の良いところで、もう一度保存してください。'
+      : '理由：' + String((data && (data.message || data.error)) || '不明');
+  if (sheet === '知識ベース' || sheet === '未回答') { try { localStorage.setItem(FAQ_UNSYNCED_KEY, '1'); } catch(e) {} }
+  _cldSt = 'error'; _cldBadge();
+  _faqBanner('⚠️ クラウドに保存できませんでした（' + sheet + '）。' + reason + ' この端末には残っています。');
+  console.warn('FAQ cloud save failed:', sheet, err);
+}
+function _faqSaveSucceeded() {
+  try { localStorage.removeItem(FAQ_UNSYNCED_KEY); } catch(e) {}
+  const b = document.getElementById('faq-save-banner'); if (b) b.remove();
+}
+function _faqBanner(text) {
+  let b = document.getElementById('faq-save-banner');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'faq-save-banner';
+    b.setAttribute('role', 'alert');
+    b.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;max-width:min(640px,calc(100vw - 24px));background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:12px;padding:12px 40px 12px 14px;font-size:13px;font-weight:600;line-height:1.6;box-shadow:0 6px 20px rgba(0,0,0,.15)';
+    const x = document.createElement('button');
+    x.textContent = '×'; x.setAttribute('aria-label', '閉じる');
+    x.style.cssText = 'position:absolute;top:6px;right:8px;border:0;background:none;font-size:18px;color:#991b1b;cursor:pointer';
+    x.onclick = () => b.remove();
+    const t = document.createElement('span'); t.className = 'faq-save-banner-text';
+    b.appendChild(t); b.appendChild(x);
+    document.body.appendChild(b);
+  }
+  b.querySelector('.faq-save-banner-text').textContent = text;
 }
 
 const FAQ_KB_SEED = [
@@ -198,7 +240,10 @@ async function syncKBFromCloud() {
       faqCloudGet('知識ベース'),
       faqCloudGet('未回答'),
     ]);
-    if (Array.isArray(kbData) && kbData.length > 0) {
+    if (Array.isArray(kbData) && kbData.length > 0 && _faqUnsynced() && (knowledgeBase || []).length > 0) {
+      // この端末にクラウド未保存の変更がある → クラウドの内容で上書きしない（消えたように見えるのを防ぐ）
+      _faqBanner('⚠️ この端末に、クラウドへ保存できていない変更があります。認証トークンを確認してから、知識を1件保存し直すか「全件送信」を押してください。');
+    } else if (Array.isArray(kbData) && kbData.length > 0) {
       // ローカルの承認状態を退避（クラウド同期で上書きされないよう保護）
       const localApproved = {};
       (knowledgeBase || []).forEach(function(item) {
@@ -244,7 +289,7 @@ async function syncKBFromCloud() {
       unansweredList = uaLocalOnly.length > 0 ? mergedUa.concat(uaLocalOnly) : mergedUa;
     }
     try { localStorage.setItem(FAQ_LS_KEY, JSON.stringify({ knowledgeBase, unansweredList, nextId, statsAnswered })); } catch(e) {}
-    _cldSt = 'ok'; _cldBadge();
+    _cldSt = _faqUnsynced() ? 'error' : 'ok'; _cldBadge();
     updateStats(); renderKB(); renderUnanswered();
     _cldMsg(`✅ クラウドから取得しました（知識 ${knowledgeBase.length} 件）`);
   } catch(e) { _cldSt = 'error'; _cldBadge(); console.warn('syncKBFromCloud:', e); }
@@ -259,11 +304,15 @@ async function forcePushToCloud() {
   const cfg = loadCloudCfg();
   if (!cfg.enabled || !cfg.gasUrl || !cfg.token) { alert('GAS URL とトークンを設定してください'); return; }
   if (!confirm(`知識ベース ${knowledgeBase.length} 件をクラウドへ全件送信しますか？\n（スプレッドシートの既存データは上書きされます）`)) return;
-  try {
-    await faqCloudReplaceAll('知識ベース', knowledgeBase);
-    await faqCloudReplaceAll('未回答', unansweredList);
+  const r1 = await faqCloudReplaceAll('知識ベース', knowledgeBase);
+  const r2 = await faqCloudReplaceAll('未回答', unansweredList);
+  if (r1 && r1.ok !== false && r2 && r2.ok !== false) {
+    _cldSt = 'ok'; _cldBadge();
     _cldMsg(`✅ ${knowledgeBase.length} 件を送信しました`);
-  } catch(e) { alert('送信失敗: ' + e.message); }
+    alert(`✅ ${knowledgeBase.length} 件をクラウドへ送信しました`);
+  } else {
+    alert('送信できませんでした。画面下の赤いお知らせを確認してください。');
+  }
 }
 
 function saveCloudSettingsFromUI() {
