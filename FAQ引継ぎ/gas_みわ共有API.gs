@@ -534,7 +534,7 @@ function setupFeedbackFormTrigger() {
 // ═══════════════════════════════════════════════════════════════════
 var USER_SHEET = 'ユーザー';
 // 最初の管理者（ここは常に管理者として扱う＝ロックアウト防止）
-var ADMIN_SEED = ['admin@example.invalid', 'admin@example.invalid', 'admin@example.invalid'];
+var ADMIN_SEED = []; // 管理者はスクリプトプロパティ ADMIN_EMAILS で設定（公開リポジトリのため実アドレスは載せない）
 
 // Google の id_token を検証し、payload(email,name,picture等)を返す。不正なら null。
 function verifyIdToken_(idToken) {

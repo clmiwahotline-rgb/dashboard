@@ -84,7 +84,7 @@ const useMBoardData = () => {
       const remote = await cloudGet(MB_SHEET);
       if (cancelled) return;
       if (remote == null) { setState("error"); return; }
-      if (remote.length) setPosts(mbHydrate(remote.map(mbNormalize), mbFileMapLoad()));
+      setPosts(mbHydrate(remote.map(mbNormalize), mbFileMapLoad()));   // クラウドが空なら空を表示（古い端末内の投稿を残さない）
       setState("ok");
     })();
     const t = setInterval(async () => {
@@ -115,11 +115,27 @@ const useMBoardData = () => {
     })();
   };
 
-  return { posts, addPost, cloudOn, state };
+  // 削除（PC版の共有ボードと同じ動き：端末から消してクラウドからも削除）
+  const delPost = async (id) => {
+    const prev = posts;
+    setPosts((cur) => cur.filter((p) => String(p.id) !== String(id)));
+    const fm = mbFileMapLoad(); if (fm[id]) { delete fm[id]; mbFileMapSave(fm); }
+    if (!cloudOn) return true;
+    let res = null;
+    try { res = await cloudDelete(MB_SHEET, id); } catch (e) { res = null; }
+    if (!res || res.error || res.ok === false) {
+      setPosts(prev);   // 失敗したら元に戻す（消えたように見えて実は残っている、を防ぐ）
+      alert("削除できませんでした。電波の良いところで、もう一度お試しください。");
+      return false;
+    }
+    return true;
+  };
+
+  return { posts, addPost, delPost, cloudOn, state };
 };
 
 // ── 投稿カード ─────────────────────────────────────
-const MBoardCard = ({ post, onImg }) => {
+const MBoardCard = ({ post, onImg, onDelete }) => {
   const who = post.who || "匿名";
   const hue = mbAvatarHue(who);
   const badge = MB_BADGE_BY[post.badge];
@@ -138,6 +154,11 @@ const MBoardCard = ({ post, onImg }) => {
             <span className="m-board-who">{who}</span>
             {badge && <span className="m-board-badge" style={{ background: badge.b, color: badge.c }}>{post.badge}</span>}
             <span className="m-board-time">{mbRel(Number(post.ts) || post.ts)}</span>
+            {onDelete && (
+              <button className="m-board-del" onClick={() => onDelete(post.id)} aria-label="この投稿を削除" title="削除">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+              </button>
+            )}
           </div>
           {post.text && (
             <div className={`m-board-text ${(!expanded && long) ? "clamp" : ""}`} onClick={() => long && setExpanded((v) => !v)}>
@@ -238,7 +259,8 @@ const MBoardComposer = ({ onClose, onPost }) => {
 
 // ── 共有ボード タブ本体 ─────────────────────────────
 const MBoard = ({ registerFab, registerHeader }) => {
-  const { posts, addPost, cloudOn, state } = useMBoardData();
+  const { posts, addPost, delPost, cloudOn, state } = useMBoardData();
+  const onDelete = (id) => { if (confirm("この投稿を削除しますか？")) delPost(id); };
   const [filter, setFilter] = React.useState("all");
   const [composing, setComposing] = React.useState(false);
   const [lightbox, setLightbox] = React.useState(null);
@@ -269,7 +291,7 @@ const MBoard = ({ registerFab, registerHeader }) => {
         <div className="m-empty" style={{ marginTop: 40 }}>投稿はまだありません</div>
       ) : (
         <div>
-          {filtered.map((p) => <MBoardCard key={String(p.id)} post={p} onImg={setLightbox} />)}
+          {filtered.map((p) => <MBoardCard key={String(p.id)} post={p} onImg={setLightbox} onDelete={onDelete} />)}
         </div>
       )}
       <div style={{ height: 16 }}></div>
