@@ -36,9 +36,11 @@ const useMStainData = () => {
     setSyncing(true);
     setSyncError("");
     try {
-      const res = await fetch(MST_GAS_URL, { redirect: "follow" });
+      // ログイン中の証明（session）を付けて取得（シミ抜きGASはログイン必須）
+      const res = await fetch(MST_GAS_URL, { method: "POST", redirect: "follow", body: JSON.stringify({ session: (window.MiwaAuth && window.MiwaAuth.session && window.MiwaAuth.session()) || "" }) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (data && data.error) throw new Error(data.message || "取得できませんでした");
       if (!Array.isArray(data)) throw new Error("データ形式エラー");
       const filtered = data.filter((r) => (parseInt(r.processed) || 0) > 0 && (parseInt(r.amount) || 0) > 0);
       setRows(filtered);

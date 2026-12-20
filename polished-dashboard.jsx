@@ -898,7 +898,7 @@ const Dashboard = () => {
     const gsUrl = (settingsKey, fallback) => { try { const s = JSON.parse(localStorage.getItem(settingsKey)); if (s && s.url) return s.url; } catch {} return fallback; };
     tasks.push(fetch(gsUrl("miwa.arigatou.settings.v1", DASH_ARIGATOU_GAS), { redirect: "follow" })
       .then((r) => r.json()).then((d) => { if (Array.isArray(d)) { try { localStorage.setItem("miwa.arigatou.v1", JSON.stringify(d)); } catch {} } }).catch(() => {}));
-    tasks.push(fetch(gsUrl("miwa.stain.settings.v1", DASH_STAIN_GAS), { redirect: "follow" })
+    tasks.push(fetch(gsUrl("miwa.stain.settings.v1", DASH_STAIN_GAS), { method: "POST", redirect: "follow", body: JSON.stringify({ session: (window.MiwaAuth && window.MiwaAuth.session && window.MiwaAuth.session()) || "" }) })
       .then((r) => r.json()).then((d) => {
         if (Array.isArray(d)) { const f = d.filter((r) => (Number(r.processed) || 0) > 0 && (Number(r.amount) || 0) > 0); try { localStorage.setItem("miwa.stain.v1", JSON.stringify(f)); } catch {} }
       }).catch(() => {}));

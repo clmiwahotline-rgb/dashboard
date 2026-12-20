@@ -297,7 +297,8 @@ const StainReportPage = () => {
     setSyncing(true);
     setLastError("");
     try {
-      const res = await fetch(settings.url, { redirect: "follow" });
+      // ログイン中の証明（session）を付けて取得（シミ抜きGASはログイン必須）
+      const res = await fetch(settings.url, { method: "POST", redirect: "follow", body: JSON.stringify({ session: (window.MiwaAuth && window.MiwaAuth.session && window.MiwaAuth.session()) || "" }) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.error) throw new Error(data.message || "GAS error");

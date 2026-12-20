@@ -197,7 +197,7 @@ const MHome = ({ go }) => {
     Promise.all([
       fetch(gsUrl("miwa.arigatou.settings.v1", MH_ARIGATOU_GAS), { redirect: "follow" }).then((r) => r.json())
         .then((d) => { if (Array.isArray(d)) { try { localStorage.setItem("miwa.arigatou.v1", JSON.stringify(d)); } catch {} } }).catch(() => {}),
-      fetch(gsUrl("miwa.stain.settings.v1", MH_STAIN_GAS), { redirect: "follow" }).then((r) => r.json())
+      fetch(gsUrl("miwa.stain.settings.v1", MH_STAIN_GAS), { method: "POST", redirect: "follow", body: JSON.stringify({ session: (window.MiwaAuth && window.MiwaAuth.session && window.MiwaAuth.session()) || "" }) }).then((r) => r.json())
         .then((d) => { if (Array.isArray(d)) { const f = d.filter((r) => (Number(r.processed) || 0) > 0 && (Number(r.amount) || 0) > 0); try { localStorage.setItem("miwa.stain.v1", JSON.stringify(f)); } catch {} } }).catch(() => {}),
     ]).then(() => { if (!c) setTick((t) => t + 1); });
     return () => { c = true; };
