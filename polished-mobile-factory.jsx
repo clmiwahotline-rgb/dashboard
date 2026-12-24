@@ -7,6 +7,11 @@
 const MF_LS_KEY       = "miwa.factory.v3";
 const MF_SETTINGS_KEY = "miwa.factory.settings.v4";
 const MF_SYNC_KEY     = "miwa.factory.lastSync.v4";
+// セキュリティ対策による自動更新の停止（OA-11 / 2026-12-24）。認証付きの取込（OA-18）ができるまで取得しない。
+// 取得に失敗しても表示中のデータは消さない。シートの共有設定を変えるよう案内してはいけない。
+const MF_SYNC_SUSPENDED = true;
+const MF_SUSPENDED_MSG = "セキュリティ対策のため、工場報告の自動更新を停止しています。最新の情報が必要な場合は本部にお問い合わせください。";
+const MF_FETCH_FAIL_MSG = "工場報告を取得できませんでした。表示中のデータは最新ではない可能性があります。最新の情報は本部にお問い合わせください。";
 const MF_DEFAULT_URL  = "https://docs.google.com/spreadsheets/d/1vG_IRqtef1ZCiG1MkZgUot4Vrmj59RIfQjhRO4aKDMQ/edit";
 
 const MF_FACTORIES = [
@@ -600,8 +605,7 @@ const MFSettingsModal = ({open, settings, onSave, onClose, onSyncNow, lastSync, 
             }}
           />
           <div style={{fontSize:10.5,color:"var(--ink-mute)",marginTop:6,lineHeight:1.6}}>
-            八潮の数値が0になる場合は、回答スプレッドシートのURLをそのまま貼ると正しく取り込めます。<br/>
-            シートを「リンクを知っている全員 · 閲覧者」で共有してください。
+            <span style={{color:"#b45309"}}>※ {MF_SUSPENDED_MSG} 回答シートの共有設定は変更しないでください。</span>
           </div>
         </div>
 
@@ -625,7 +629,7 @@ const MFSettingsModal = ({open, settings, onSave, onClose, onSyncNow, lastSync, 
 
         <button
           onClick={onSyncNow}
-          disabled={!url||syncing}
+          disabled={MF_SYNC_SUSPENDED||!url||syncing}
           style={{
             width:"100%",padding:"12px",border:"1.5px solid var(--line)",borderRadius:12,
             background:"var(--bg)",fontSize:13,fontWeight:700,color:"var(--ink-mute)",
@@ -642,7 +646,8 @@ const MFSettingsModal = ({open, settings, onSave, onClose, onSyncNow, lastSync, 
         </button>
 
         <div style={{fontSize:11,color:"var(--ink-mute)",marginBottom:8,lineHeight:1.6}}>
-          {lastSync?`最終更新: ${new Date(lastSync).toLocaleString("ja-JP")}`:"未同期"}
+          {lastSync?`最終の正常更新: ${new Date(lastSync).toLocaleString("ja-JP")}`:"未同期"}
+          {MF_SYNC_SUSPENDED&&<div style={{color:"#b45309",marginTop:4}}>⚠ {MF_SUSPENDED_MSG}</div>}
           {lastError&&<div style={{color:"#dc2626",marginTop:4}}>⚠ {lastError}</div>}
         </div>
 
@@ -706,6 +711,7 @@ const MFactory = ({registerHeader, registerFab}) => {
   // 同期
   const syncNow = React.useCallback(async () => {
     if(!settings.url)return;
+    if(MF_SYNC_SUSPENDED)return; // 停止中は取得しない（表示中のデータはそのまま。案内は画面上部の帯で表示）
     setSyncing(true);
     setLastError("");
     try {
@@ -713,15 +719,15 @@ const MFactory = ({registerHeader, registerFab}) => {
       let parsed,columns;
       if(isSheet){
         const res=await fetch(mfCsvUrl(settings.url),{redirect:"follow"});
-        if(!res.ok)throw new Error("HTTP "+res.status+"（シートを「リンクを知っている全員・閲覧者」で共有してください）");
+        if(!res.ok)throw new Error(MF_FETCH_FAIL_MSG);
         const text=await res.text();
         ({rows:parsed,columns}=mfImportCsv(text));
       } else {
         const res=await fetch(settings.url,{redirect:"follow"});
-        if(!res.ok)throw new Error("HTTP "+res.status);
+        if(!res.ok)throw new Error(MF_FETCH_FAIL_MSG);
         const raw=await res.json();
         if(raw&&raw.error)throw new Error(raw.message||"GAS error");
-        if(!Array.isArray(raw))throw new Error("応答が配列ではありません");
+        if(!Array.isArray(raw))throw new Error(MF_FETCH_FAIL_MSG);
         columns=raw.length?Object.keys(raw[0]):[];
         parsed=raw.map(r=>{
           const factory=r["どちらの工場"]||r["工場名"]||r["工場"]||"";
@@ -758,6 +764,7 @@ const MFactory = ({registerHeader, registerFab}) => {
 
   // 自動同期
   React.useEffect(()=>{
+    if(MF_SYNC_SUSPENDED)return; // 停止中は自動取得も再試行もしない
     if(!settings.url||!settings.autoSync)return;
     const intervalMs=(Number(settings.intervalH)||1)*60*60*1000;
     const isStale=()=>!lastSync||(Date.now()-lastSync)>=intervalMs;
@@ -767,6 +774,7 @@ const MFactory = ({registerHeader, registerFab}) => {
   },[settings.url,settings.autoSync,settings.intervalH,lastSync,syncNow]);
 
   const nextSyncLabel=React.useMemo(()=>{
+    if(MF_SYNC_SUSPENDED)return"自動更新は停止中";
     if(!settings.url)return"未設定";
     if(!settings.autoSync)return"自動同期OFF";
     const ms=(Number(settings.intervalH)||1)*3600*1000;
@@ -778,7 +786,7 @@ const MFactory = ({registerHeader, registerFab}) => {
 
   // ヘッダー
   React.useEffect(()=>{
-    const sub=syncing?"🔄 同期中…":lastSync?`最終 ${new Date(lastSync).toLocaleString("ja-JP",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})}`:nextSyncLabel;
+    const sub=syncing?"🔄 同期中…":lastSync?`最終の正常更新 ${new Date(lastSync).toLocaleString("ja-JP",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})}`:nextSyncLabel;
     registerHeader&&registerHeader({title:"工場報告",sub});
   },[syncing,lastSync,nextSyncLabel]);
 
@@ -819,11 +827,11 @@ const MFactory = ({registerHeader, registerFab}) => {
           <div style={{fontSize:36,marginBottom:12}}>🏭</div>
           <div style={{fontSize:14,fontWeight:800,color:"var(--ink)",marginBottom:8}}>データがありません</div>
           <div style={{fontSize:12.5,color:"var(--ink-mute)",lineHeight:1.6,marginBottom:16}}>
-            同期ボタンを押すとスプレッドシートから<br/>最新データを取得します
+            {MF_SYNC_SUSPENDED?MF_SUSPENDED_MSG:<>同期ボタンを押すとスプレッドシートから<br/>最新データを取得します</>}
           </div>
           <button
             onClick={syncNow}
-            disabled={syncing}
+            disabled={MF_SYNC_SUSPENDED||syncing}
             style={{
               padding:"12px 28px",borderRadius:12,border:"none",
               background:"var(--accent)",color:"#fff",fontSize:13,fontWeight:800,
@@ -859,13 +867,21 @@ const MFactory = ({registerHeader, registerFab}) => {
 
   return (
     <div>
+      {MF_SYNC_SUSPENDED&&(
+        <div role="status" style={{margin:"0 2px 10px",padding:"8px 12px",borderRadius:10,background:"#fef3c7",color:"#92400e",fontSize:12.5,lineHeight:1.6}}>
+          ⚠ {MF_SUSPENDED_MSG}<br/>
+          {lastSync
+            ?<>表示しているのは {new Date(lastSync).toLocaleString("ja-JP")} 時点のデータで、最新ではありません。</>
+            :<>この端末には、取得済みの工場報告データがありません。</>}
+        </div>
+      )}
       {/* ステータスバー */}
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"2px 2px 10px",gap:8}}>
         <span style={{fontSize:11.5,color:"var(--ink-mute)",fontWeight:600,flex:1}}>
-          {syncing?"🔄 同期中…":lastError?`⚠ ${lastError}`:lastSync?`最終: ${new Date(lastSync).toLocaleString("ja-JP",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})} · ${nextSyncLabel}`:nextSyncLabel}
+          {syncing?"🔄 同期中…":lastError?`⚠ ${lastError}`:lastSync?`最終の正常更新: ${new Date(lastSync).toLocaleString("ja-JP",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})} · ${nextSyncLabel}`:nextSyncLabel}
         </span>
         <button
-          onClick={syncNow} disabled={syncing}
+          onClick={syncNow} disabled={MF_SYNC_SUSPENDED||syncing}
           style={{
             flexShrink:0,padding:"6px 12px",borderRadius:10,border:"1.5px solid var(--line)",
             background:"var(--card)",fontSize:12,fontWeight:700,

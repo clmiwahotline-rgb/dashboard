@@ -79,6 +79,13 @@ const importFactoryCsv = (text) => {
   return { rows: out, columns: H };
 };
 
+// ── セキュリティ対策による自動更新の停止（OA-11 / 2026-12-24）───────────
+// 回答シートは非公開になった。認証付きの取込（OA-18）ができるまで、ここからの取得は行わない。
+// 取得に失敗しても、表示中のデータは消さない。シートの共有設定を変えるよう案内してはいけない。
+const FACTORY_SYNC_SUSPENDED = true;
+const FACTORY_SUSPENDED_MSG = "セキュリティ対策のため、工場報告の自動更新を停止しています。最新の情報が必要な場合は本部にお問い合わせください。";
+const FACTORY_FETCH_FAIL_MSG = "工場報告を取得できませんでした。表示中のデータは最新ではない可能性があります。最新の情報は本部にお問い合わせください。";
+
 // ── クラウド編集の永続化（みわ共有API・シート「工場報告」）────────
 // CSV/GAS取込はそのまま（読み取り専用のソース）。手動修正した内容だけを
 // reportID をキーに別シートへ保存し、再同期のたびに上書きマージして復元する。
@@ -127,11 +134,7 @@ const FactorySettingsModal = ({ open, settings, onSave, onClose, onSyncNow, last
               <input className="input" placeholder="https://script.google.com/.../exec または https://docs.google.com/spreadsheets/d/.../edit"
                      value={url} onChange={(e) => setUrl(e.target.value)}/>
               <div style={{ fontSize: 10.5, color: "var(--ink-mute)", marginTop: 6, lineHeight: 1.6 }}>
-                <strong>八潮の数値が 0 になる場合（フォームの工場名区別が無い場合）:</strong><br/>
-                回答スプレッドシートの URL を貼るのがおすすめです（出現順で八潮/東川口を正しく分離します）。<br/>
-                1. 回答シートを開く → 共有 →「リンクを知っている全員 ・ 閲覧者」<br/>
-                2. その URL をここに貼り付け（通常の編集 URL のままで OK）<br/>
-                <span style={{ color: "var(--ink-faint)" }}>※ GAS の URL でも動きますが、同名列があると JSON 化で八潮の数値が失われます</span>
+                <span style={{ color: "#b45309" }}>※ {FACTORY_SUSPENDED_MSG} 回答シートの共有設定は変更しないでください。</span>
               </div>
             </div>
             <div className="field full">
@@ -142,7 +145,7 @@ const FactorySettingsModal = ({ open, settings, onSave, onClose, onSyncNow, last
               </select>
             </div>
             <div className="field full">
-              <button className="btn btn-ghost" style={{ width: "100%" }} onClick={onSyncNow} disabled={!url || syncing}>
+              <button className="btn btn-ghost" style={{ width: "100%" }} onClick={onSyncNow} disabled={FACTORY_SYNC_SUSPENDED || !url || syncing}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                      style={syncing ? { animation: "spin 1s linear infinite" } : null}>
                   <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
@@ -151,7 +154,8 @@ const FactorySettingsModal = ({ open, settings, onSave, onClose, onSyncNow, last
                 {syncing ? "同期中..." : "今すぐ同期"}
               </button>
               <div style={{ fontSize: 11, color: "var(--ink-mute)", marginTop: 8, lineHeight: 1.6 }}>
-                {lastSync ? `最終更新: ${new Date(lastSync).toLocaleString("ja-JP")}` : "未同期 ・ デモデータを表示中"}
+                {lastSync ? `最終の正常更新: ${new Date(lastSync).toLocaleString("ja-JP")}` : "未同期"}
+                {FACTORY_SYNC_SUSPENDED && <div style={{ color: "#b45309", marginTop: 4 }}>⚠ {FACTORY_SUSPENDED_MSG}</div>}
                 {lastError && <div style={{ color: "#dc2626", marginTop: 4 }}>⚠ {lastError}</div>}
               </div>
               {diag && diag.columns && (
@@ -393,9 +397,9 @@ const FactoryReportPage = () => {
         const sep = url.includes("?") ? "&" : "?";
         const s = document.createElement("script");
         const cleanup = () => { try { delete window[cb]; } catch {} s.remove(); clearTimeout(timer); };
-        const timer = setTimeout(() => { cleanup(); reject(new Error("取得タイムアウト。GAS の公開範囲が「全員」か、URL が正しいかご確認ください")); }, 15000);
+        const timer = setTimeout(() => { cleanup(); reject(new Error(FACTORY_FETCH_FAIL_MSG)); }, 15000);
         window[cb] = (data) => { cleanup(); resolve(data); };
-        s.onerror = () => { cleanup(); reject(new Error("接続できません。URL と公開設定をご確認ください")); };
+        s.onerror = () => { cleanup(); reject(new Error(FACTORY_FETCH_FAIL_MSG)); };
         s.src = url + sep + "callback=" + cb;
         document.body.appendChild(s);
       }));
@@ -403,6 +407,7 @@ const FactoryReportPage = () => {
 
   const syncNow = React.useCallback(async () => {
     if (!settings.url) return;
+    if (FACTORY_SYNC_SUSPENDED) return; // 停止中は取得しない（表示中のデータはそのまま。案内は画面上部の帯で表示）
     setSyncing(true);
     setLastError("");
     try {
@@ -411,14 +416,14 @@ const FactoryReportPage = () => {
       if (isSheet) {
         // 回答スプレッドシート(CSV)を位置ベースで取り込み（八潮/東川口を出現順で分離）
         const res = await fetch(facCsvUrl(settings.url), { redirect: "follow" });
-        if (!res.ok) throw new Error("HTTP " + res.status + "（シートを『リンクを知っている全員・閲覧者』に共有してください）");
+        if (!res.ok) throw new Error(FACTORY_FETCH_FAIL_MSG);
         const text = await res.text();
         ({ rows: parsed, columns } = importFactoryCsv(text));
       } else {
         // GAS(JSON)：まず fetch、失敗したら JSONP
         const raw = await fetchRaw(settings.url);
         if (raw && raw.error) throw new Error(raw.message || "GAS error");
-        if (!Array.isArray(raw)) throw new Error("応答が配列ではありません（URL/公開設定を確認）");
+        if (!Array.isArray(raw)) throw new Error(FACTORY_FETCH_FAIL_MSG);
         columns = raw.length ? Object.keys(raw[0]) : [];
         parsed = raw.map(r => parseGasRow(r)).filter(Boolean);
       }
@@ -444,6 +449,7 @@ const FactoryReportPage = () => {
 
   // Auto-sync interval
   React.useEffect(() => {
+    if (FACTORY_SYNC_SUSPENDED) return; // 停止中は自動取得も再試行もしない
     if (!settings.url || !settings.autoSync) return;
     const intervalMs = (Number(settings.intervalH) || 1) * 60 * 60 * 1000;
     const isStale = () => !lastSync || (Date.now() - lastSync) >= intervalMs;
@@ -453,6 +459,7 @@ const FactoryReportPage = () => {
   }, [settings.url, settings.autoSync, settings.intervalH, lastSync, syncNow]);
 
   const nextSyncLabel = React.useMemo(() => {
+    if (FACTORY_SYNC_SUSPENDED) return "自動更新は停止中";
     if (!settings.url) return "未設定";
     if (!settings.autoSync) return "自動同期 OFF";
     const intervalMs = (Number(settings.intervalH) || 1) * 60 * 60 * 1000;
@@ -507,11 +514,19 @@ const FactoryReportPage = () => {
             <div>
               <h1>🏭 工場報告</h1>
               <div className="sub">
-                全 {rows.length} 件 ・ {lastSync ? `最終更新 ${new Date(lastSync).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "未同期"} ・ {nextSyncLabel}
+                全 {rows.length} 件 ・ {lastSync ? `最終の正常更新 ${new Date(lastSync).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "未同期"} ・ {nextSyncLabel}
               </div>
+              {FACTORY_SYNC_SUSPENDED && (
+                <div role="status" style={{ marginTop: 8, padding: "8px 12px", borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 13, lineHeight: 1.6 }}>
+                  ⚠ {FACTORY_SUSPENDED_MSG}<br/>
+                  {lastSync
+                    ? <>表示しているのは {new Date(lastSync).toLocaleString("ja-JP")} 時点のデータで、最新ではありません。</>
+                    : <>この端末には、取得済みの工場報告データがありません。</>}
+                </div>
+              )}
             </div>
             <div className="right">
-              <button className="btn btn-ghost" onClick={syncNow} disabled={!settings.url || syncing} title="今すぐ取得">
+              <button className="btn btn-ghost" onClick={syncNow} disabled={FACTORY_SYNC_SUSPENDED || !settings.url || syncing} title={FACTORY_SYNC_SUSPENDED ? "自動更新は停止中です" : "今すぐ取得"}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                      style={syncing ? { animation: "spin 1s linear infinite" } : null}>
                   <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>

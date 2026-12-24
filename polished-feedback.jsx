@@ -432,7 +432,7 @@ const FbForm = ({ initial, onSave, onClose }) => {
                    setForm({ ...form, fileId: m ? m[1] : v });
                  }}/>
           <div style={{ fontSize: 10.5, color: "var(--ink-mute)", marginTop: 4 }}>
-            ※ Google Drive の共有設定が「リンクを知っている全員」になっている必要があります
+            ※ 写真のファイルは非公開のままにしてください（共有設定を「リンクを知っている全員」に変えないでください）
           </div>
         </div>
       </div>
@@ -621,10 +621,9 @@ const FbSettingsModal = ({ settings, onSave, onClose, onSyncNow, lastSync, lastE
                  value={url} onChange={(e) => setUrl(e.target.value)}/>
           <div style={{ fontSize: 10.5, color: "var(--ink-mute)", marginTop: 4, lineHeight: 1.6 }}>
             <strong>事前準備:</strong><br/>
-            1. スプレッドシートを開く → 共有 → 「リンクを知っている全員 ・ 閲覧者」<br/>
-            2. このフォームに URL を貼って保存 ・ 通常の編集 URL のままで OK<br/>
-            3. GAS（/macros/...）の JSON エンドポイント URL もそのまま貼れます<br/>
-            ※ 写真を出すには、写真列に Drive の共有URL（またはファイルID）が入っている必要があります
+            <span style={{ color: "#b45309" }}>※ セキュリティ対策のため、スプレッドシートや写真の共有設定は変更しないでください（一般公開にしないでください）。</span><br/>
+            フィードバックはポータル（みわ共有API）から表示しています。<br/>
+            ※ 写真はセキュリティ対策のため非公開にしています（安全な表示方法を準備中です）
           </div>
         </div>
         <div className="field">
@@ -670,7 +669,7 @@ const FbSettingsModal = ({ settings, onSave, onClose, onSyncNow, lastSync, lastE
                 ))}
               </div>
               <div style={{ marginTop: 6 }}>
-                ※ 写真が出ない場合は、上記に「写真」「画像」「ファイル」を含む列があり、その値が Drive の共有URL（「リンクを知っている全員」）になっているかご確認ください。
+                ※ 写真はセキュリティ対策のため非公開にしています。写真が表示されなくても、共有設定は変更しないでください（安全な表示方法を準備中です）。
               </div>
             </details>
           )}
